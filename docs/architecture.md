@@ -1,0 +1,36 @@
+# Architecture
+
+```
+Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.json
+    │                                   │ reads (read-only sandbox exception)
+    └──── Darwin notification ────▶ AtmosWallpaper.appex ◀──XPC── WallpaperAgent (macOS)
+                                        │
+                                        └─ WallpaperSurface ─▶ desktop, lock screen, screen saver, previews
+```
+
+| Part | Job |
+|---|---|
+| `Packages/AtmosKit/AtmosCore` | Settings, scene options, playback policy, daylight. No UI or graphics. |
+| `Packages/AtmosKit/AtmosRendering` | Scenes, clock faces, and `WallpaperSurface`, which animates a composition in a layer. |
+| `WallpaperExtension` | Talks to WallpaperAgent. The only code that uses private macOS features. |
+| `App` | Customization window. Its preview is a `WallpaperSurface`, the same renderer as the wallpaper. |
+
+## Decisions
+
+- **The wallpaper extension draws everything.** It is the only route found that covers the lock screen.
+- **Scenes describe their own options.** A `SceneDescriptor` drives both validation and the controls in the app,
+  so adding a scene means adding one renderer and listing it in `SceneCatalog`.
+- **Backdrop and clock are drawn into one frame**, then sent as an IOSurface sample buffer. Snapshots macOS takes
+  therefore include the clock.
+- **Settings use a plain file**, because App Groups are a poor fit for ad hoc signing. A malformed file is kept
+  aside, and a file from a newer version is never overwritten.
+- **Shaders compile from source at launch**, so building does not need Xcode's separate Metal toolchain.
+- **Playback rules are one pure value type**, `PlaybackState`: 30 fps normally, 10 in Low Power Mode or when hot,
+  15 for System Settings previews, and nothing while the display sleeps.
+
+## Known limitations
+
+- Sunrise and sunset are fixed at 06:00 and 19:00. Real times need the user's location.
+- The wallpaper keeps drawing when windows cover it.
+- The compiler gives two actor-isolation warnings for `AVSampleBufferDisplayLayer`, which is used off the main thread.
+- No HTML scenes, community scenes, or desktop-window fallback yet.

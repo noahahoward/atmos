@@ -1,8 +1,8 @@
-# Lock screen spike
+# Lock screen findings
 
 **Question:** can Atmos show live-rendered scenes, not just looped video, on the macOS lock screen?
 
-Throwaway code. Atmos ships only as a GitHub download, never on the App Store, so private APIs are acceptable.
+These results come from a throwaway test on the `spike/lock-screen` branch. Atmos ships only as a GitHub download, never on the App Store, so private APIs are acceptable.
 
 ## Routes considered
 
@@ -42,7 +42,3 @@ it, and so does Apple's own Aerials extension.
 - Energy use. The extension used about 5.5% CPU and 33 MB while drawing two full-size surfaces, because System
   Settings kept a preview alive. WindowServer read 47% in one sample with no baseline taken, so that needs measuring.
   The spike ignores `activity` and idle previews; the real app must slow down or stop for them.
-
-## Running
-
-`./build.sh <dir>` builds without installing. `Harness/main.swift` documents the cross-process test.
