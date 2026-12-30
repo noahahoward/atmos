@@ -103,6 +103,7 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         #expect(rate >= 24)
         #expect((rate * 0.6...rate * 1.2 + 2).contains(Double(running.frames)))
         surface.setPlayback { $0.isActive = false }
+        try await Task.sleep(for: .milliseconds(100))  // Frames already being drawn may still arrive.
         let paused = surface.status.frames
         try await Task.sleep(for: .milliseconds(400))
         #expect(surface.status.frames == paused)

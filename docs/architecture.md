@@ -39,6 +39,8 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   translucent window.
 - **Frames follow the display's refresh** through `CVDisplayLink`, which works without a window. `FrameDriver` falls back to
   a timer if that signal stops, because a stalled signal would freeze the lock screen.
+- **Up to two frames are drawn at once.** Waiting for each to finish cut a 120 Hz lock screen to 95 fps while macOS was
+  also using the GPU.
 - **The next second's clock is drawn ahead of time**, off the frame's own queue, because building glass digits can take
   longer than a 120 Hz frame.
 - **A `Look` holds the desktop's composition and, optionally, the lock screen's.** Both stay loaded and cross-fade when

@@ -31,6 +31,12 @@ public final class WallpaperSurface: @unchecked Sendable {
     private var preparedSecond = 0.0
     private var lastPixels: CVPixelBuffer?
     private var frames = 0
+    /// Frames are numbered so that one finishing late never replaces a newer one.
+    private var started = 0, shown = 0
+    /// Drawing the next frame while the GPU finishes the last keeps the pace when other apps use the GPU too.
+    private var inFlight = 0
+    private static let mostInFlight = 2
+    private var lastShown: UInt64?
     private var pace = Pace()
     private var lastError: String?
     private var dateSource: @Sendable () -> Date = { Date() }
@@ -205,14 +211,11 @@ public final class WallpaperSurface: @unchecked Sendable {
             }
             if asleep { return }
         }
+        guard inFlight < Self.mostInFlight else { return }
         let now = DispatchTime.now().uptimeNanoseconds
         let elapsed = lastTick.map { Double(now - $0) / 1e9 } ?? 0
         lastTick = now
-        do { try draw(elapsed: elapsed) } catch { report(error) }
-        pace.frames += 1
-        pace.seconds += elapsed
-        pace.longestGap = max(pace.longestGap, elapsed)
-        pace.slowestDraw = max(pace.slowestDraw, Double(DispatchTime.now().uptimeNanoseconds - now) / 1e9)
+        do { try draw(elapsed: elapsed, waiting: false) } catch { report(error) }
     }
 
     private func redrawIfStopped() {
@@ -220,7 +223,8 @@ public final class WallpaperSurface: @unchecked Sendable {
         do { try draw(elapsed: 0) } catch { report(error) }
     }
 
-    private func draw(elapsed: Double) throws {
+    /// - Parameter waiting: whether to return only once the frame is showing.
+    private func draw(elapsed: Double, waiting: Bool = true) throws {
         motion += min(elapsed, 0.25)  // After a pause, continue rather than jump.
         let step = Float(min(elapsed / Self.fadeSeconds, 1))
         lockAmount = state.showsLockLook ? min(lockAmount + step, 1) : max(lockAmount - step, 0)
@@ -233,21 +237,51 @@ public final class WallpaperSurface: @unchecked Sendable {
             try desktop.render(into: fading, date: date, motion: motion)
             overlay = (fading, 1 - lockAmount * lockAmount * (3 - 2 * lockAmount))
         }
-        try main.render(into: pixels, date: date, motion: motion, overlay: overlay)
-        let sample = try Self.sample(pixels)
-        let output = video.sampleBufferRenderer
-        if output.status == .failed || output.requiresFlushToResumeDecoding { output.flush() }
-        output.enqueue(sample)
-        CATransaction.flush()
-        lastPixels = pixels
-        frames += 1
-        lastError = nil
+        started += 1
+        let number = started, begun = DispatchTime.now().uptimeNanoseconds
+        if waiting {
+            try main.render(into: pixels, date: date, motion: motion, overlay: overlay)
+            try show(pixels, number: number, begun: begun)
+        } else {
+            nonisolated(unsafe) let finished = pixels
+            try main.render(into: pixels, date: date, motion: motion, overlay: overlay) { [weak self, queue] error in
+                queue.async {
+                    guard let self else { return }
+                    self.inFlight -= 1
+                    do {
+                        if let error { throw error }
+                        try self.show(finished, number: number, begun: begun)
+                    } catch { self.report(error) }
+                }
+            }
+            inFlight += 1
+        }
 
         let second = date.timeIntervalSince1970.rounded(.down)
         if second != preparedSecond {
             preparedSecond = second
             main.prepareClock(for: Date(timeIntervalSince1970: second + 1), width: pixelSize.width, height: pixelSize.height)
         }
+    }
+
+    private func show(_ pixels: CVPixelBuffer, number: Int, begun: UInt64) throws {
+        guard number > shown else { return }
+        let sample = try Self.sample(pixels)
+        let output = video.sampleBufferRenderer
+        if output.status == .failed || output.requiresFlushToResumeDecoding { output.flush() }
+        output.enqueue(sample)
+        CATransaction.flush()
+        shown = number
+        lastPixels = pixels
+        frames += 1
+        lastError = nil
+
+        let now = DispatchTime.now().uptimeNanoseconds, gap = lastShown.map { Double(now - $0) / 1e9 } ?? 0
+        lastShown = now
+        pace.frames += 1
+        pace.seconds += gap
+        pace.longestGap = max(pace.longestGap, gap)
+        pace.slowestDraw = max(pace.slowestDraw, Double(now - begun) / 1e9)
     }
 
     private func report(_ error: any Error) {

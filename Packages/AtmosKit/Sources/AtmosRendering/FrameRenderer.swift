@@ -50,8 +50,10 @@ public final class FrameRenderer {
     }
 
     /// - Parameter overlay: an image of the same size to lay on top, for fading between two looks.
-    /// Blocks until the GPU has finished, so the pixels are safe to hand to another process.
-    public func render(into pixels: CVPixelBuffer, date: Date, motion: Double, overlay: (pixels: CVPixelBuffer, opacity: Float)? = nil) throws {
+    /// - Parameter completion: called on another thread once the GPU has finished. Without it, this blocks until then.
+    ///   Either way, only hand the pixels to another process afterwards.
+    public func render(into pixels: CVPixelBuffer, date: Date, motion: Double, overlay: (pixels: CVPixelBuffer, opacity: Float)? = nil,
+                       completion: (@Sendable ((any Error)?) -> Void)? = nil) throws {
         let type = SceneCatalog.backdropType(composition.backdrop.sceneID)
         let backdrop = try backdrops.scene(type, device: device, pixelFormat: Self.pixelFormat)
         let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
@@ -81,8 +83,12 @@ public final class FrameRenderer {
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         }
         encoder.endEncoding()
+        // The GPU still needs these after this returns.
+        nonisolated(unsafe) let inUse = (wrapped, wrappedOverlay)
+        buffer.addCompletedHandler { buffer in withExtendedLifetime(inUse) { completion?(buffer.error) } }
         buffer.commit()
-        withExtendedLifetime((wrapped, wrappedOverlay)) { buffer.waitUntilCompleted() }
+        guard completion == nil else { return }
+        buffer.waitUntilCompleted()
         if let error = buffer.error { throw error }
     }
 

@@ -1,4 +1,4 @@
-// Renders stills for visual review, or times drawing with your saved settings.
+// Renders stills for visual review, or times drawing with your saved scene and a glass clock with seconds.
 // usage: atmos-stills <output dir> [faces|scenes]
 //        atmos-stills pace <width> <height>
 import AtmosCore
@@ -12,7 +12,9 @@ if path == "pace" {
     let size = CommandLine.arguments.dropFirst(2).compactMap(Double.init)
     guard size.count == 2 else { print("usage: atmos-stills pace <width> <height>"); exit(2) }
     let settings = try SettingsStore.standard.load() ?? AtmosSettings()
-    let surface = try WallpaperSurface(look: settings.look(forDisplay: nil), size: CGSize(width: size[0], height: size[1]), scale: 1)
+    var look = settings.look(forDisplay: nil).desktop
+    look.clock = LayerSettings(sceneID: "numeral", values: ["material": .text("glass"), "seconds": .bool(true)])
+    let surface = try WallpaperSurface(look: Look(look), size: CGSize(width: size[0], height: size[1]), scale: 1)
     Thread.sleep(forTimeInterval: 1)
     for _ in 0..<6 {
         _ = surface.takePace()
