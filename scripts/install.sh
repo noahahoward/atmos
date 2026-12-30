@@ -27,6 +27,12 @@ rm -rf "$app"; mv "$staged" "$app"
 cleanup
 "$lsregister" -f "$app"
 pluginkit -a "$app/$appex"
-# If Atmos is the current wallpaper, macOS only picks up the new copy after its wallpaper process restarts.
-if pkill -f "$app/$appex"; then killall WallpaperAgent 2>/dev/null || true; fi
+# Replacing the app stops its extension. If Atmos is the current wallpaper, macOS leaves the last frame frozen
+# until its wallpaper process restarts.
+store="$HOME/Library/Application Support/com.apple.wallpaper/Store/Index.plist"
+if plutil -p "$store" 2>/dev/null | /usr/bin/grep -c 'io.github.noahahoward.atmos.wallpaper' >/dev/null; then
+  killall WallpaperAgent 2>/dev/null || true
+  for _ in {1..20}; do pgrep -qf "$app/$appex" && break; sleep 0.5; done
+  pgrep -qf "$app/$appex" || { echo "Installed, but the wallpaper did not restart. Choose Atmos again in Wallpaper settings."; exit 1; }
+fi
 echo "Installed $app"
