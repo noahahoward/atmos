@@ -1,0 +1,32 @@
+import AtmosCore
+import Metal
+
+public struct FrameContext {
+    public var size: SIMD2<Float>
+    public var daylight: DaylightClock
+    /// Seconds of visible animation. Does not advance while paused, so motion never jumps.
+    public var motion: Double
+}
+
+/// A full-screen scene. Implementations are used from one queue at a time.
+public protocol BackdropScene: AnyObject, SendableMetatype {
+    static var descriptor: SceneDescriptor { get }
+    init(device: any MTLDevice, pixelFormat: MTLPixelFormat) throws
+    func encode(into encoder: any MTLRenderCommandEncoder, context: FrameContext, options: ResolvedOptions)
+}
+
+public enum RenderingError: Error { case noMetalDevice, resourceCreationFailed(String) }
+
+/// The scenes Atmos ships. Unknown ids, such as from a newer version, use the first entry.
+public enum SceneCatalog {
+    static let backdropTypes: [any BackdropScene.Type] = [Ridgeline.self]
+    static let clockFaces: [any ClockFace] = [NumeralFace()]
+
+    public static var backdrops: [SceneDescriptor] { backdropTypes.map { $0.descriptor } }
+    public static var clocks: [SceneDescriptor] { clockFaces.map(\.descriptor) }
+
+    static func backdropType(_ id: String) -> any BackdropScene.Type { backdropTypes.first { $0.descriptor.id == id } ?? backdropTypes[0] }
+    static func clockFace(_ id: String) -> any ClockFace { clockFaces.first { $0.descriptor.id == id } ?? clockFaces[0] }
+    public static func backdrop(_ id: String) -> SceneDescriptor { backdropType(id).descriptor }
+    public static func clock(_ id: String) -> SceneDescriptor { clockFace(id).descriptor }
+}

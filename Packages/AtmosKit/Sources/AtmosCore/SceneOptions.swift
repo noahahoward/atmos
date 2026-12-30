@@ -1,0 +1,108 @@
+import Foundation
+
+/// A user-chosen value, stored as a plain JSON bool, number or string.
+public enum OptionValue: Codable, Hashable, Sendable {
+    case bool(Bool), number(Double), text(String)
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        if let value = try? container.decode(Bool.self) { self = .bool(value) }
+        else if let value = try? container.decode(Double.self) { self = .number(value) }
+        else { self = .text(try container.decode(String.self)) }
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        switch self {
+        case .bool(let value): try container.encode(value)
+        case .number(let value): try container.encode(value)
+        case .text(let value): try container.encode(value)
+        }
+    }
+}
+
+public struct SceneOption: Hashable, Sendable, Identifiable {
+    public struct Choice: Hashable, Sendable, Identifiable {
+        public let id: String, label: String
+        public init(_ id: String, _ label: String) { self.id = id; self.label = label }
+    }
+
+    public enum Kind: Hashable, Sendable {
+        case toggle
+        case range(ClosedRange<Double>)
+        case choice([Choice])
+        /// An sRGB "#RRGGBB" color with suggested swatches.
+        case color([String])
+    }
+
+    public let id: String, label: String, kind: Kind, defaultValue: OptionValue
+
+    public init(_ id: String, _ label: String, _ kind: Kind, default defaultValue: OptionValue) {
+        self.id = id; self.label = label; self.kind = kind; self.defaultValue = defaultValue
+    }
+
+    /// The stored value if it suits this option, clamped to range; otherwise the default.
+    public func resolve(_ value: OptionValue?) -> OptionValue {
+        switch (kind, value) {
+        case (.toggle, .bool): return value!
+        case (.range(let range), .number(let number)) where number.isFinite:
+            return .number(min(max(number, range.lowerBound), range.upperBound))
+        case (.choice(let choices), .text(let id)) where choices.contains { $0.id == id }: return value!
+        case (.color, .text(let hex)) where RGB(hex: hex) != nil: return value!
+        default: return defaultValue
+        }
+    }
+}
+
+/// Everything the UI and engine need to know about a scene without loading it.
+public struct SceneDescriptor: Hashable, Sendable, Identifiable {
+    public let id: String, name: String, options: [SceneOption]
+
+    public init(id: String, name: String, options: [SceneOption]) {
+        self.id = id; self.name = name; self.options = options
+    }
+
+    public func resolve(_ values: [String: OptionValue]) -> ResolvedOptions {
+        ResolvedOptions(values: Dictionary(uniqueKeysWithValues: options.map { ($0.id, $0.resolve(values[$0.id])) }))
+    }
+}
+
+/// Validated values: every option of the scene is present with the right type.
+public struct ResolvedOptions: Hashable, Sendable {
+    let values: [String: OptionValue]
+
+    public func bool(_ key: String) -> Bool {
+        guard case .bool(let value) = values[key] else { preconditionFailure("no toggle \(key)") }
+        return value
+    }
+    public func number(_ key: String) -> Double {
+        guard case .number(let value) = values[key] else { preconditionFailure("no range \(key)") }
+        return value
+    }
+    public func text(_ key: String) -> String {
+        guard case .text(let value) = values[key] else { preconditionFailure("no choice \(key)") }
+        return value
+    }
+    public func color(_ key: String) -> RGB { RGB(hex: text(key)) ?? RGB(1, 1, 1) }
+}
+
+public struct RGB: Hashable, Sendable {
+    public var red, green, blue: Double
+
+    public init(_ red: Double, _ green: Double, _ blue: Double) { self.red = red; self.green = green; self.blue = blue }
+
+    public init?(hex: String) {
+        guard hex.count == 7, hex.first == "#", hex.dropFirst().allSatisfy(\.isHexDigit),
+              let value = UInt32(hex.dropFirst(), radix: 16) else { return nil }
+        self.init(Double(value >> 16 & 255) / 255, Double(value >> 8 & 255) / 255, Double(value & 255) / 255)
+    }
+
+    public var hex: String {
+        let parts = [red, green, blue].map { Int((min(max($0, 0), 1) * 255).rounded()) }
+        return String(format: "#%02X%02X%02X", parts[0], parts[1], parts[2])
+    }
+
+    public func mixed(with other: RGB, _ amount: Double) -> RGB {
+        RGB(red + (other.red - red) * amount, green + (other.green - green) * amount, blue + (other.blue - blue) * amount)
+    }
+}

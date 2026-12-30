@@ -1,0 +1,105 @@
+import AppKit
+import AtmosCore
+import AtmosRendering
+import Observation
+
+@MainActor @Observable
+final class AppModel {
+    struct Display: Identifiable, Hashable { let id: String, name: String }
+
+    private(set) var settings = AtmosSettings()
+    private(set) var displays: [Display] = []
+    private(set) var isWallpaperSelected = false
+    var problem: String?
+    /// nil edits the look shared by all displays.
+    var editedDisplay: String?
+
+    private let store = SettingsStore.standard
+    private var pendingSave: Task<Void, Never>?
+    /// Set when the saved file is from a newer Atmos, which this version must not overwrite.
+    private var isReadOnly = false
+
+    init() {
+        load()
+        refresh()
+        for name in [NSApplication.didChangeScreenParametersNotification, NSApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.saveNow() }
+        }
+        Task {
+            do { try await ExtensionRegistrar.ensureRegistered() } catch { problem = "macOS did not accept the Atmos wallpaper: \(error.localizedDescription)" }
+        }
+    }
+
+    var composition: Composition {
+        get { settings.composition(forDisplay: editedDisplay) }
+        set {
+            guard newValue != composition else { return }
+            if let editedDisplay { settings.displays[editedDisplay] = newValue } else { settings.shared = newValue }
+            scheduleSave()
+        }
+    }
+
+    var editedDisplayHasOwnLook: Bool { editedDisplay.map { settings.displays[$0] != nil } ?? false }
+
+    func useSharedLook() {
+        guard let editedDisplay else { return }
+        settings.displays[editedDisplay] = nil
+        scheduleSave()
+    }
+
+    func openWallpaperSettings() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!)
+    }
+
+    private func refresh() {
+        displays = NSScreen.screens.compactMap { screen in
+            guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
+                  let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }
+            return Display(id: CFUUIDCreateString(nil, uuid) as String, name: screen.localizedName)
+        }
+        if let editedDisplay, !displays.contains(where: { $0.id == editedDisplay }) { self.editedDisplay = nil }
+        isWallpaperSelected = ExtensionRegistrar.isSelectedAsWallpaper()
+    }
+
+    private func load() {
+        do {
+            if let saved = try store.load() { settings = saved } else { scheduleSave() }
+        } catch SettingsStore.Failure.newerVersion {
+            isReadOnly = true
+            problem = "Your settings were saved by a newer version of Atmos. Changes here won't be saved."
+        } catch {
+            do {
+                let backup = try store.setAside()
+                problem = "Your settings couldn't be read, so Atmos started fresh. The old file is \(backup.lastPathComponent)."
+                scheduleSave()
+            } catch {
+                isReadOnly = true
+                problem = "Your settings couldn't be read: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    /// Batches slider drags into a few writes per second.
+    private func scheduleSave() {
+        guard pendingSave == nil else { return }
+        pendingSave = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            self?.saveNow()
+        }
+    }
+
+    private func saveNow() {
+        guard pendingSave != nil else { return }
+        pendingSave = nil
+        guard !isReadOnly else { return }
+        do {
+            try store.save(settings)
+            SettingsStore.postChange()
+        } catch { problem = "Couldn't save your changes: \(error.localizedDescription)" }
+    }
+}

@@ -1,0 +1,52 @@
+name: Atmos
+options:
+  bundleIdPrefix: io.github.noahahoward
+  deploymentTarget: { macOS: "26.0" }
+  createIntermediateGroups: true
+packages:
+  AtmosKit: { path: Packages/AtmosKit }
+settings:
+  base:
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    # Ad hoc by default so anyone can build. Override CODE_SIGN_IDENTITY for releases.
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    ENABLE_HARDENED_RUNTIME: YES
+    # Ad hoc code with the hardened runtime cannot load Xcode's separate debug library.
+    ENABLE_DEBUG_DYLIB: NO
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Atmos:
+    type: application
+    platform: macOS
+    sources: [App]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.noahahoward.atmos
+        SWIFT_VERSION: "6.0"
+        INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
+    dependencies:
+      - package: AtmosKit
+        product: AtmosCore
+      - package: AtmosKit
+        product: AtmosRendering
+      - target: AtmosWallpaper
+  AtmosWallpaper:
+    type: extensionkit-extension
+    platform: macOS
+    sources: [WallpaperExtension]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.noahahoward.atmos.wallpaper
+        # The private XPC types predate Swift 6 isolation checking.
+        SWIFT_VERSION: "5.0"
+        SWIFT_OBJC_BRIDGING_HEADER: WallpaperExtension/Bridging.h
+        INFOPLIST_FILE: WallpaperExtension/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: Atmos
+        CODE_SIGN_ENTITLEMENTS: WallpaperExtension/Wallpaper.entitlements
+    dependencies:
+      - package: AtmosKit
+        product: AtmosCore
+      - package: AtmosKit
+        product: AtmosRendering

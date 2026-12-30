@@ -1,0 +1,110 @@
+import AppKit
+import AtmosCore
+import AtmosRendering
+
+/// The wallpapers macOS is currently showing, keyed by the id it assigns to each Space, display or preview.
+final class SurfaceRegistry {
+    static let shared = SurfaceRegistry()
+
+    private final class Entry {
+        let context: CAContext, surface: WallpaperSurface, displayUUID: String?
+        var teardown: DispatchWorkItem?
+        init(context: CAContext, surface: WallpaperSurface, displayUUID: String?) {
+            self.context = context; self.surface = surface; self.displayUUID = displayUUID
+        }
+    }
+
+    struct Destination { var size: CGSize, scale: CGFloat, displayID: CGDirectDisplayID?, isPreview: Bool }
+
+    private let queue = DispatchQueue(label: "io.github.noahahoward.atmos.registry")
+    private var entries: [UUID: Entry] = [:]
+    /// Rides out the invalidate and re-acquire pair macOS sends when a display flickers.
+    private static let teardownDelay = 10.0
+
+    func start() {
+        SettingsReader.shared.observe { [self] in queue.async { self.applySettings() } }
+        for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [self] _ in
+                queue.async { self.entries.values.forEach { Self.applyPower(to: $0.surface) } }
+            }
+        }
+    }
+
+    func acquire(_ id: UUID, _ destination: Destination, reply: @escaping (Result<UInt32, any Error>) -> Void) {
+        queue.async { [self] in
+            if let entry = entries[id] {
+                entry.teardown?.cancel()
+                entry.teardown = nil
+                entry.surface.resize(to: destination.size, scale: destination.scale)
+                entry.surface.setPlayback { $0.isActive = true }
+                extensionLog("acquire \(id) reused")
+                return reply(.success(entry.context.contextId))
+            }
+            do {
+                guard let context = makeRemoteContext(displayID: destination.displayID) else { throw RenderingError.resourceCreationFailed("remote context") }
+                let uuid = destination.displayID.flatMap(Self.displayUUID)
+                let surface = try WallpaperSurface(
+                    composition: SettingsReader.shared.current().composition(forDisplay: uuid),
+                    size: destination.size, scale: destination.scale, displayID: destination.displayID,
+                    state: PlaybackState(isPreview: destination.isPreview))
+                Self.applyPower(to: surface)
+                context.layer = surface.root
+                CATransaction.flush()
+                entries[id] = Entry(context: context, surface: surface, displayUUID: uuid)
+                extensionLog("acquire \(id) created \(Int(destination.size.width))x\(Int(destination.size.height))@\(destination.scale) preview=\(destination.isPreview)")
+                reply(.success(context.contextId))
+            } catch {
+                extensionLog("acquire failed: \(error)")
+                reply(.failure(error))
+            }
+        }
+    }
+
+    func update(_ id: UUID, mode: PresentationMode, isActive: Bool) {
+        queue.async { [self] in
+            guard let surface = entries[id]?.surface else { return }
+            surface.setPlayback { $0.mode = mode; $0.isActive = isActive }
+            let status = surface.status
+            extensionLog("update \(id.uuidString.prefix(8)) mode=\(mode) active=\(isActive) rate=\(status.frameRate) frames=\(status.frames)")
+        }
+    }
+
+    func invalidate(_ id: UUID) {
+        queue.async { [self] in
+            guard let entry = entries[id] else { return }
+            entry.teardown?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                entry.surface.stop()
+                self?.entries[id] = nil
+                extensionLog("removed \(id)")
+            }
+            entry.teardown = work
+            queue.asyncAfter(deadline: .now() + Self.teardownDelay, execute: work)
+        }
+    }
+
+    func currentFrame(_ id: UUID?, reply: @escaping (CVPixelBuffer?) -> Void) {
+        queue.async { [self] in
+            let entry = id.flatMap { entries[$0] } ?? (entries.count == 1 ? entries.values.first : nil)
+            reply(entry?.surface.currentFrame())
+        }
+    }
+
+    private func applySettings() {
+        let settings = SettingsReader.shared.current()
+        for entry in entries.values { entry.surface.setComposition(settings.composition(forDisplay: entry.displayUUID)) }
+        extensionLog("settings applied to \(entries.count) surface(s)")
+    }
+
+    private static func applyPower(to surface: WallpaperSurface) {
+        let info = ProcessInfo.processInfo
+        let isLowPower = info.isLowPowerModeEnabled
+        let isHot = info.thermalState == .serious || info.thermalState == .critical
+        surface.setPlayback { $0.isLowPower = isLowPower; $0.isHot = isHot }
+    }
+
+    private static func displayUUID(_ id: CGDirectDisplayID) -> String? {
+        guard let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }
+        return CFUUIDCreateString(nil, uuid) as String
+    }
+}

@@ -12,11 +12,11 @@ func loadWallpaperKit() -> Bool {
 /// refusing if the class no longer has room for it.
 private func makeWrapper<T>(_ className: String, ivar: String, storing value: T) -> AnyObject? {
     guard let cls = objc_getClass(className) as? AnyClass,
-          let raw = class_createInstance(cls, 0) else { spikeLog("missing class \(className)"); return nil }
+          let raw = class_createInstance(cls, 0) else { extensionLog("missing class \(className)"); return nil }
     let object = raw as AnyObject
     let offset = class_getInstanceVariable(cls, ivar).map { ivar_getOffset($0) } ?? 8
     guard offset >= 8, offset + MemoryLayout<T>.size <= class_getInstanceSize(cls) else {
-        spikeLog("unexpected layout for \(className)"); return nil
+        extensionLog("unexpected layout for \(className)"); return nil
     }
     Unmanaged.passUnretained(object).toOpaque().advanced(by: offset).storeBytes(of: value, as: T.self)
     return object
@@ -64,11 +64,11 @@ func makeSettingsReply(_ models: SettingsViewModels) -> AnyObject? {
         decoder.decodingFailurePolicy = .setErrorAndReturn
         decoder.setClass(cls, forClassName: "ShimViewModelsXPC")
         let result = decoder.decodeObject(forKey: NSKeyedArchiveRootObjectKey)
-        if let error = decoder.error { spikeLog("settings decode error: \(error)") }
+        if let error = decoder.error { extensionLog("settings decode error: \(error)") }
         decoder.finishDecoding()
         return result as AnyObject?
     } catch {
-        spikeLog("settings encode error: \(error)")
+        extensionLog("settings encode error: \(error)")
         return nil
     }
 }

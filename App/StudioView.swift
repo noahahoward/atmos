@@ -1,0 +1,84 @@
+import AtmosCore
+import AtmosRendering
+import SwiftUI
+
+struct StudioView: View {
+    @Bindable var model: AppModel
+    @State private var isLocked = false
+    @State private var isScrubbing = false
+    @State private var hour = 12.0
+
+    var body: some View {
+        HStack(spacing: 0) {
+            preview
+            inspector.frame(width: 320)
+        }
+        .ignoresSafeArea(edges: .top)
+    }
+
+    private var preview: some View {
+        ScenePreview(composition: model.composition, isLocked: isLocked, hour: isScrubbing ? hour : nil)
+            .overlay(alignment: .bottom) {
+                HStack(spacing: 14) {
+                    Picker("Preview", selection: $isLocked) {
+                        Text("Desktop").tag(false)
+                        Text("Lock Screen").tag(true)
+                    }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize()
+                    Slider(value: Binding(get: { isScrubbing ? hour : DaylightClock(date: Date()).hour }, set: { hour = $0; isScrubbing = true }), in: 0...23.99) { Text("Preview time of day") }
+                        .labelsHidden().frame(maxWidth: 220)
+                    Button("Now") { isScrubbing = false }.disabled(!isScrubbing)
+                }
+                .controlSize(.small)
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                .glassEffect(.regular, in: .capsule)
+                .padding(16)
+            }
+    }
+
+    private var inspector: some View {
+        Form {
+            if let problem = model.problem {
+                Section {
+                    Label(problem, systemImage: "exclamationmark.triangle").font(.callout)
+                    Button("Dismiss") { model.problem = nil }
+                }
+            }
+            if !model.isWallpaperSelected {
+                Section {
+                    Text("Choose Atmos in Wallpaper settings to see it on your desktop and lock screen.").font(.callout).foregroundStyle(.secondary)
+                    Button("Open Wallpaper Settings") { model.openWallpaperSettings() }
+                }
+            }
+            if model.displays.count > 1 {
+                Section {
+                    Picker("Edit", selection: $model.editedDisplay) {
+                        Text("All displays").tag(String?.none)
+                        ForEach(model.displays) { Text($0.name).tag(String?.some($0.id)) }
+                    }
+                    if model.editedDisplayHasOwnLook { Button("Use the Shared Look") { model.useSharedLook() } }
+                }
+            }
+            let backdrop = SceneCatalog.backdrop(model.composition.backdrop.sceneID)
+            Section(backdrop.name) {
+                ForEach(backdrop.options) { OptionControl(option: $0, values: $model.composition.backdrop.values) }
+            }
+            Section("Clock") {
+                Toggle("Show clock", isOn: Binding(
+                    get: { model.composition.clock != nil },
+                    set: { model.composition.clock = $0 ? hiddenClock : nil }))
+                if let clock = model.composition.clock {
+                    ForEach(SceneCatalog.clock(clock.sceneID).options) { option in
+                        OptionControl(option: option, values: Binding(
+                            get: { model.composition.clock?.values ?? [:] },
+                            set: { model.composition.clock?.values = $0; hiddenClock = model.composition.clock ?? hiddenClock }))
+                    }
+                }
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    /// Remembers the clock's look while it is switched off.
+    @State private var hiddenClock = LayerSettings(sceneID: "numeral")
+}

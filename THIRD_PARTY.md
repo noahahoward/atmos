@@ -1,6 +1,6 @@
-# Third-party code in this spike
+# Third-party code 
 
-`Extension/Bridging.h`, `Extension/SettingsShims.swift` and `Extension/PrivateBridge.swift` are taken or adapted from
+`WallpaperExtension/Bridging.h`, `WallpaperExtension/SettingsShims.swift` and `WallpaperExtension/PrivateBridge.swift` are taken or adapted from
 [Phosphene](https://github.com/kageroumado/phosphene).
 
 MIT License

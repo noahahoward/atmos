@@ -420,13 +420,13 @@ class ShimViewModelsXPC: NSObject, NSSecureCoding {
 
     func encode(with coder: NSCoder) {
         guard let archiver = coder as? NSKeyedArchiver else {
-            spikeLog("  [ShimXPC] encode error: coder is not NSKeyedArchiver")
+            extensionLog("  [ShimXPC] encode error: coder is not NSKeyedArchiver")
             return
         }
         do {
             try archiver.encodeEncodable(value, forKey: "WallpaperSettingsViewModels")
         } catch {
-            spikeLog("  [ShimXPC] encode error: \(error)")
+            extensionLog("  [ShimXPC] encode error: \(error)")
         }
     }
 }
