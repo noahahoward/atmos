@@ -39,6 +39,8 @@ public struct SceneOption: Hashable, Sendable, Identifiable {
         case text(limit: Int)
         /// A `Place` as text. Empty means not chosen yet.
         case place
+        /// A `MediaReference` as text. Empty means not chosen yet.
+        case media
     }
 
     // Local time without a zone: midnight on a birthday stays midnight when traveling.
@@ -46,10 +48,16 @@ public struct SceneOption: Hashable, Sendable, Identifiable {
     public static func date(from text: String) -> Date? { try? dateFormat.parse(text) }
     public static func text(from date: Date) -> String { date.formatted(dateFormat) }
 
-    /// Another option of the same scene having a certain value.
+    /// Another option of the same scene having a certain value, or text that starts a certain way.
     public struct Condition: Hashable, Sendable {
         public let option: String, value: OptionValue
-        public init(_ option: String, _ value: OptionValue) { self.option = option; self.value = value }
+        let isPrefix: Bool
+        public init(_ option: String, _ value: OptionValue) { self.option = option; self.value = value; isPrefix = false }
+        public init(_ option: String, startingWith text: String) { self.option = option; value = .text(text); isPrefix = true }
+        func holds(for actual: OptionValue?) -> Bool {
+            if isPrefix, case .text(let start) = value, case .text(let text) = actual { return text.hasPrefix(start) }
+            return actual == value
+        }
     }
 
     public let id: String, label: String, kind: Kind, defaultValue: OptionValue
@@ -70,6 +78,7 @@ public struct SceneOption: Hashable, Sendable, Identifiable {
         case (.color, .text(let hex)) where RGB(hex: hex) != nil: return value!
         case (.date, .text(let text)) where text.isEmpty || Self.date(from: text) != nil: return value!
         case (.place, .text(let text)) where text.isEmpty || Place(text) != nil: return value!
+        case (.media, .text(let text)) where text.isEmpty || MediaReference(text) != nil: return value!
         case (.text(let limit), .text(let text)): return .text(String(text.filter { !$0.isNewline }.prefix(limit)))
         default: return defaultValue
         }
@@ -87,7 +96,7 @@ public struct SceneDescriptor: Hashable, Sendable, Identifiable {
     /// The options worth showing for the current values.
     public func visibleOptions(_ values: [String: OptionValue]) -> [SceneOption] {
         let resolved = resolve(values)
-        return options.filter { option in option.shownWhen.map { resolved.values[$0.option] == $0.value } ?? true }
+        return options.filter { option in option.shownWhen.map { $0.holds(for: resolved.values[$0.option]) } ?? true }
     }
 
     public func resolve(_ values: [String: OptionValue]) -> ResolvedOptions {

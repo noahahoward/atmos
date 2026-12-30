@@ -340,3 +340,68 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(try await ask(181) == nil)  // Too old to show as current.
     }
 }
+
+@Suite struct MediaTests {
+    @Test func readsEveryKindOfYouTubeLink() {
+        for link in ["https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=x", "https://youtu.be/aqz-KE-bpKQ?si=abc", "https://m.youtube.com/shorts/aqz-KE-bpKQ",
+                     "https://www.youtube.com/embed/aqz-KE-bpKQ", "https://youtube.com/live/aqz-KE-bpKQ"] { #expect(YouTubeVideo(link)?.id == "aqz-KE-bpKQ", "\(link)") }
+        for link in ["https://youtube.com/", "https://youtu.be/short", "https://example.com/watch?v=aqz-KE-bpKQ", "https://youtube.com/watch?v='+alert(1)+'"] { #expect(YouTubeVideo(link) == nil, "\(link)") }
+        #expect(YouTubeVideo("https://youtu.be/aqz-KE-bpKQ?t=1m30s")?.start == 90)
+        #expect(YouTubeVideo("https://youtu.be/aqz-KE-bpKQ?t=45")?.start == 45)
+        #expect(YouTubeVideo("https://youtu.be/aqz-KE-bpKQ?t=soon")?.start == 0)
+    }
+
+    @Test func linksAreCompletedAndChecked() {
+        #expect(MediaReference(link: "example.com/a")?.place == "https://example.com/a")
+        #expect(MediaReference(link: "http://www.example.com")?.place == "https://www.example.com")
+        #expect(MediaReference(link: "http://www.example.com")?.name == "example.com")
+        for bad in ["", "hello", "file:///etc/passwd", "javascript:alert(1)", "https://user:pw@example.com"] { #expect(MediaReference(link: bad) == nil, "\(bad)") }
+    }
+
+    @Test func referencesRoundTripAndStayInside() throws {
+        let item = try #require(MediaReference(kind: .video, place: "a b/c.mp4", name: "One|two"))
+        #expect(MediaReference(item.text) == item)
+        #expect(item.name == "Onetwo")
+        for bad in ["photo|/etc/passwd|x", "photo|../x.jpg|x", "photo|a/../../x|x", "photo||x", "movie|a|x", "photo|a", "web-link|http://a.com|x"] { #expect(MediaReference(bad) == nil, "\(bad)") }
+    }
+
+    private func library() -> MediaLibrary { MediaLibrary(folder: FileManager.default.temporaryDirectory.appending(path: "atmos-library-\(UUID().uuidString)")) }
+    private func write(_ folder: URL, _ files: [String: String]) throws {
+        for (name, text) in files {
+            let url = folder.appending(path: name)
+            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data(text.utf8).write(to: url)
+        }
+    }
+
+    @Test func importsPagesAndWallpaperEngineFolders() throws {
+        let library = library(), source = library.folder.appending(path: "originals")
+        defer { try? FileManager.default.removeItem(at: library.folder) }
+        try write(source, ["site/index.html": "hi", "site/js/a.js": "1", "empty/readme.txt": "x", "engine/project.json": #"{"title":"Rainy","type":"web","file":"main.html","general":{"properties":{"speed":{"value":2}}}}"#,
+                           "engine/main.html": "yo", "scene/project.json": #"{"title":"S","type":"scene","file":"scene.json"}"#, "alone.html": "<p>"])
+        let site = try library.add(source.appending(path: "site"))
+        #expect(site.kind == .page && site.name == "site")
+        #expect(FileManager.default.fileExists(atPath: library.url(of: site)!.deletingLastPathComponent().appending(path: "js/a.js").path))
+        let engine = try library.add(source.appending(path: "engine"))
+        #expect(engine.name == "Rainy" && engine.place.hasSuffix("/main.html"))
+        #expect(WallpaperEngineProject(folder: library.url(of: engine)!.deletingLastPathComponent())?.properties == #"{"speed":{"value":2}}"#)
+        #expect(try library.add(source.appending(path: "alone.html")).place.hasSuffix("/index.html"))
+        #expect(throws: MediaLibrary.Failure.noPage) { try library.add(source.appending(path: "empty")) }
+        #expect(throws: MediaLibrary.Failure.wallpaperEngineScene) { try library.add(source.appending(path: "scene")) }
+        #expect(throws: MediaLibrary.Failure.unsupported("readme.txt")) { try library.add(source.appending(path: "empty/readme.txt")) }
+        #expect(library.items().count == 3)
+
+        // Removing deletes the copy and nothing else.
+        try library.remove(site)
+        #expect(!FileManager.default.fileExists(atPath: library.url(of: site)!.path))
+        #expect(FileManager.default.fileExists(atPath: source.appending(path: "site/index.html").path))
+        #expect(library.items().count == 2 && library.items().allSatisfy { FileManager.default.fileExists(atPath: library.url(of: $0)!.path) })
+    }
+
+    @Test func optionsAppearForTheirKindOfSource() {
+        let scene = SceneDescriptor(id: "s", name: "S", options: [SceneOption("source", "S", .media, default: .text("")), SceneOption("speed", "Speed", .range(0...1), default: .number(1), shownWhen: .init("source", startingWith: "video"))])
+        #expect(scene.visibleOptions(["source": .text("video|a.mp4|A")]).count == 2)
+        #expect(scene.visibleOptions(["source": .text("photo|a.jpg|A")]).count == 1)
+        #expect(scene.visibleOptions([:]).count == 1)
+    }
+}

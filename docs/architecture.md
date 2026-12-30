@@ -59,6 +59,12 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   tints that strip instead (`MenuBarText`), in a deeper shade of the scene's own color and exactly as tall as the menu bar. Only while windows
   fill the display or something hides the strip; on an empty desktop the tint would show and macOS chooses well by itself.
   Behind another app's cover the strip is solid black or white, because it slides over that cover when desktops change. Measured on macOS 27.3.1: the text changed within two seconds.
+- **Web pages run in a hidden web view inside the wallpaper process**, and Atmos draws pictures of them (`WebSource`). That makes a page
+  a scene like any other, with effects and glass, also while locked. Measured in the extension at 2740x1772: 60 pictures a second for a
+  canvas page, about 40 for YouTube. Pages get no camera, microphone, downloads, pop-ups or saved cookies, and an imported page can
+  read only its own folder.
+- **Videos are laid end to end for hours** in a composition, because seeking back to the start shows a gap.
+- **Videos and pages rest** within two seconds of windows covering the desktop.
 - **All effects share one shader and one pass** (`EffectLayer`). Each `Effect` supplies a piece of it, and one that is off costs a
   comparison, so nothing compiles while choosing. The scene is first drawn into a texture that effects can bend and blur.
   At 4112x2658 on an M5 Max an effect adds about 0.2 to 1.4 ms; all of them with a glass clock take 7.2 ms per frame.

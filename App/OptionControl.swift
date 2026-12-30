@@ -5,6 +5,7 @@ import SwiftUI
 struct OptionControl: View {
     let option: SceneOption
     @Binding var values: [String: OptionValue]
+    var isMediaUsed: (MediaReference) -> Bool = { _ in false }
 
     var body: some View {
         let current = option.resolve(values[option.id])
@@ -40,6 +41,8 @@ struct OptionControl: View {
             TextField(option.label, text: binding(text) { .text($0) }, prompt: Text("Optional"))
         case (.place, .text(let text)):
             PlaceControl(label: option.label, text: binding(text) { .text($0) })
+        case (.media, .text(let text)):
+            MediaControl(text: binding(text) { .text($0) }, isUsed: isMediaUsed)
         default: EmptyView()
         }
     }

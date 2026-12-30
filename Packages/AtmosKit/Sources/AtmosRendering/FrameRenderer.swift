@@ -7,10 +7,22 @@ import Metal
 public final class BackdropPool {
     private var scenes: [String: any BackdropScene] = [:]
     public init() {}
-    func scene(_ type: any BackdropScene.Type, device: any MTLDevice, pixelFormat: MTLPixelFormat) throws -> any BackdropScene {
-        if let scene = scenes[type.descriptor.id] { return scene }
+    private static func key(_ type: any BackdropScene.Type, _ options: ResolvedOptions) -> String { type.descriptor.id + "|" + type.instance(options) }
+
+    /// Lets go of videos and pages that no look shows any more.
+    func keepOnly(_ looks: [Composition]) {
+        let wanted = Set(looks.map { look in
+            let type = SceneCatalog.backdropType(look.backdrop.sceneID)
+            return Self.key(type, type.descriptor.resolve(look.backdrop.values))
+        })
+        scenes = scenes.filter { wanted.contains($0.key) || $0.key.hasSuffix("|") }
+    }
+
+    func scene(_ type: any BackdropScene.Type, _ options: ResolvedOptions, device: any MTLDevice, pixelFormat: MTLPixelFormat) throws -> any BackdropScene {
+        let key = Self.key(type, options)
+        if let scene = scenes[key] { return scene }
         let scene = try type.init(device: device, pixelFormat: pixelFormat)
-        scenes[type.descriptor.id] = scene
+        scenes[key] = scene
         return scene
     }
 }
@@ -59,14 +71,16 @@ public final class FrameRenderer {
     }
     /// Where the pointer is, -1 to 1 from the middle to each edge, with y pointing up. Ease it for a smooth view.
     public var pointer = SIMD2<Float>()
-    public var isCalm = false
+    public var isCalm = false, isIdle = false, isStill = false
+    /// Pixels for each point.
+    public var scale: Float = 2
     /// Whether the clock and widgets may move with the pointer. Off in the editor, where they must stay under their handles.
     public var movesFaces = true
-    public var followsPointer: Bool { !isCalm && Parallax.options(composition) != nil }
-    private var parallax: (scene: SIMD2<Float>, faces: SIMD2<Float>) {
-        guard !isCalm, let options = Parallax.options(composition) else { return (.zero, .zero) }
-        let look = pointer * Float(options.number("strength")) * 0.030
-        return (look, options.bool("faces") && movesFaces ? look * 0.45 : .zero)
+    public var followsPointer: Bool { !isCalm && (Parallax.options(composition) != nil || composition.backdrop.sceneID == OwnScene.descriptor.id) }
+    private var parallax: (scene: SIMD2<Float>, faces: SIMD2<Float>, range: Float) {
+        guard !isCalm, let options = Parallax.options(composition) else { return (.zero, .zero, 0) }
+        let range = Float(options.number("strength")) * 0.030, look = pointer * range
+        return (look, options.bool("faces") && movesFaces ? look * 0.45 : .zero, range)
     }
     var showsPrivateDetails: Bool { composition.widgets.contains { $0.layer.sceneID == CalendarWidget.id } }
 
@@ -116,7 +130,8 @@ public final class FrameRenderer {
     public func render(into pixels: CVPixelBuffer, date: Date, motion: Double, overlay: (pixels: CVPixelBuffer, opacity: Float)? = nil,
                        completion: (@Sendable ((any Error)?) -> Void)? = nil) throws {
         let type = SceneCatalog.backdropType(composition.backdrop.sceneID)
-        let backdrop = try backdrops.scene(type, device: device, pixelFormat: Self.pixelFormat)
+        let backdropOptions = type.descriptor.resolve(composition.backdrop.values)
+        let backdrop = try backdrops.scene(type, backdropOptions, device: device, pixelFormat: Self.pixelFormat)
         let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
         let wrapped = try wrap(pixels), wrappedOverlay = try overlay.map { try wrap($0.pixels) }
         guard let target = CVMetalTextureGetTexture(wrapped), let buffer = commands.makeCommandBuffer()
@@ -124,12 +139,13 @@ public final class FrameRenderer {
         defer { CVMetalTextureCacheFlush(textures!, 0) }
         let size = SIMD2(Float(width), Float(height))
         let parallax = parallax, active = EffectLayer.active(composition)
-        let context = FrameContext(size: size, daylight: DaylightClock(date: date), localHour: DaylightClock.localHour(of: date), motion: motion, look: parallax.scene, isCalm: isCalm)
+        let context = FrameContext(size: size, daylight: DaylightClock(date: date), localHour: DaylightClock.localHour(of: date), motion: motion, look: parallax.scene, lookRange: parallax.range,
+                                   pointer: pointer, isCalm: isCalm, isIdle: isIdle, isStill: isStill, scale: scale)
         // Things in front move against the view. Pixels count down the screen, and `look` counts up.
         var faces = try placeFaces(date: date, size: size, shift: SIMD2(-parallax.faces.x, parallax.faces.y) * size.y, in: buffer)
         if !active.isEmpty, effects == nil { effects = try EffectLayer(device: device, pixelFormat: Self.pixelFormat) }
         var encoder = try Self.beginPass(on: active.isEmpty ? target : effects!.sceneTexture(like: target), keeping: false, in: buffer)
-        backdrop.encode(into: encoder, context: context, options: type.descriptor.resolve(composition.backdrop.values))
+        backdrop.encode(into: encoder, context: context, options: backdropOptions)
         if let effects, !active.isEmpty {
             encoder.endEncoding()
             effects.finishScene(active, in: buffer)
@@ -234,6 +250,7 @@ public final class FrameRenderer {
             result.calendar = .events([])
             return result
         }
+        renderer.isStill = true
         try renderer.render(into: pixels, date: date, motion: motion)
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }

@@ -10,15 +10,31 @@ public struct FrameContext {
     public var motion: Double
     /// How far the view has moved to follow the pointer, as a share of the height for things of normal depth.
     public var look = SIMD2<Float>()
+    /// The farthest `look` can get in any direction.
+    public var lookRange: Float = 0
+    /// Where the pointer is, -1 to 1 from the middle to each edge, with y pointing up.
+    public var pointer = SIMD2<Float>()
     /// Whether the user asked macOS for less motion.
     public var isCalm = false
+    /// Whether windows hide the scene, so that it only ticks over.
+    public var isIdle = false
+    /// Whether this is a single picture rather than a running scene.
+    public var isStill = false
+    /// Pixels for each point.
+    public var scale: Float = 2
 }
 
 /// A full-screen scene. Implementations are used from one queue at a time.
 public protocol BackdropScene: AnyObject, SendableMetatype {
     static var descriptor: SceneDescriptor { get }
+    /// Looks whose options give the same answer share one instance, and with it their motion.
+    static func instance(_ options: ResolvedOptions) -> String
     init(device: any MTLDevice, pixelFormat: MTLPixelFormat) throws
     func encode(into encoder: any MTLRenderCommandEncoder, context: FrameContext, options: ResolvedOptions)
+}
+
+public extension BackdropScene {
+    static func instance(_ options: ResolvedOptions) -> String { "" }
 }
 
 public enum RenderingError: Error { case noMetalDevice, resourceCreationFailed(String) }
@@ -27,7 +43,7 @@ public enum RenderingError: Error { case noMetalDevice, resourceCreationFailed(S
 public enum SceneCatalog {
     static let backdropTypes: [any BackdropScene.Type] = [
         Ridgeline.self, ShaderScene<Planet>.self, ShaderScene<Silk>.self, ShaderScene<Glow>.self, ShaderScene<Tide>.self,
-        ShaderScene<Threads>.self, ShaderScene<Prism>.self, ShaderScene<Orbs>.self, ShaderScene<Sunray>.self,
+        ShaderScene<Threads>.self, ShaderScene<Prism>.self, ShaderScene<Orbs>.self, ShaderScene<Sunray>.self, OwnScene.self,
     ]
     static let clockFaces: [any ClockFace] = [NumeralFace()] + DigitalFaces.all + AnalogFaces.all
 

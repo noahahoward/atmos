@@ -44,6 +44,18 @@ This changes a macOS setting, so turn it off again before you remove Atmos.
 Choose **Lock Screen** at the top of the controls and turn on **Different from desktop**. For a clock on the lock screen
 only, then choose **Desktop** and turn off **Show clock**. The screen saver uses the lock screen's look.
 
+### Use your own photo, video or web page
+
+Choose the scene **Photo, Video or Web**, then choose or drop a file, or paste a link:
+
+- Photos, GIFs, and videos in formats macOS can play, such as MP4 and MOV
+- HTML pages: a single file, or a folder with an `index.html`
+- Wallpaper Engine's **web** and **video** wallpapers (choose the wallpaper's folder). Its "scene" wallpapers can't be used
+- Any web page or YouTube video that allows it. YouTube plays in its own player, so it needs internet and may show ads
+
+All of them work with the clock, widgets and effects, also on the lock screen, and always without sound. Atmos keeps a copy of your
+files in `~/Library/Application Support/Atmos/Media`.
+
 ### Add effects
 
 Under **Effects**, switch on any mix of parallax, fog, rain, lightning, snow, embers, raindrops on glass, color, vignette and

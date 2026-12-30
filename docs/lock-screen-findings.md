@@ -52,6 +52,13 @@ The lock screen decides with `LUIUsesLargeDateAndTime` in LoginUIKit, which read
 search order applies, so a value in the user's own domain wins and needs no password. `SystemClock` writes it there.
 The login window after a restart runs before any user is logged in, so it may still show the clock.
 
+## Web pages in the extension
+
+`WKWebView` works in the sandboxed wallpaper extension with only the network client entitlement, in a borderless window placed beyond
+the displays. WebKit stops pages it believes are out of sight; the private `_setWindowOcclusionDetectionEnabled:` prevents that.
+`takeSnapshot` without waiting for screen updates returns a full-size picture in about 20 ms, and two requests at a time reach 60 a second
+at two thirds of the size.
+
 ## Not verified yet
 
 - Display sleep and wake, multiple displays, Spaces, fast user switching, and the login window after a restart.

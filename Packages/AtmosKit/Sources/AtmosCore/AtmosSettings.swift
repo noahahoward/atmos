@@ -108,6 +108,8 @@ public struct AtmosSettings: Codable, Hashable, Sendable {
         return look
     }
 
+    public var everyComposition: [Composition] { [shared, sharedLock].compactMap { $0 } + displays.values + displayLocks.values }
+
     public func look(forDisplay uuid: String?) -> Look {
         if let uuid, let own = displays[uuid] { return Look(own, lock: displayLocks[uuid]) }
         return Look(shared, lock: sharedLock)

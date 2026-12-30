@@ -1,9 +1,11 @@
 import AppKit
 import AtmosCore
+import AVFoundation
 @testable import AtmosRendering
 import CoreGraphics
 import CoreVideo
 import Foundation
+import Metal
 import Testing
 
 private let noon = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_780_000_000)).addingTimeInterval(12 * 3600 + 34 * 60)
@@ -403,7 +405,8 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
 }
 
 @Suite struct BackdropSceneTests {
-    static let ids = SceneCatalog.backdrops.map(\.id)
+    /// The user's own scene has nothing to show by itself; see `OwnSceneTests`.
+    static let ids = SceneCatalog.backdrops.map(\.id).filter { $0 != "own" }
     private func frames(_ id: String, _ values: [String: OptionValue] = [:], hour: Double = 12.58, motions: [Double] = [0]) throws -> [[UInt8]] {
         let pool = try FrameRenderer.makePool(width: 240, height: 150)
         let renderer = try FrameRenderer(composition: Composition(backdrop: LayerSettings(sceneID: id, values: values), clock: nil))
@@ -735,8 +738,151 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         #expect(try draw(flat) { $0.pointer = SIMD2(1, 0) } == still)
     }
 
-    @Test(arguments: SceneCatalog.backdrops.map(\.id)) func everySceneHasDepth(id: String) throws {
+    @Test(arguments: BackdropSceneTests.ids) func everySceneHasDepth(id: String) throws {
         let scene = Composition(backdrop: LayerSettings(sceneID: id), clock: nil, effects: [LayerSettings(sceneID: "parallax")])
         #expect(try draw(scene) != draw(scene) { $0.pointer = SIMD2(1, 1) })
+    }
+}
+
+@Suite(.serialized) struct OwnSceneTests {
+    private let folder = MediaLibrary(folder: FileManager.default.temporaryDirectory.appending(path: "atmos-media-\(UUID().uuidString)"))
+    private let device = MTLCreateSystemDefaultDevice()!
+    private func finish() { try? FileManager.default.removeItem(at: folder.folder) }
+    private func context(isIdle: Bool = false) -> FrameContext {
+        var context = FrameContext(size: SIMD2(320, 200), daylight: DaylightClock(hour: 12), localHour: 12, motion: 0)
+        context.isIdle = isIdle; context.scale = 1
+        return context
+    }
+    private func options(_ values: [String: OptionValue] = [:]) -> ResolvedOptions { OwnScene.descriptor.resolve(values) }
+
+    /// Average color of a texture, as blue, green, red.
+    private func average(_ texture: any MTLTexture) throws -> [Int] {
+        let queue = try #require(device.makeCommandQueue()), buffer = try #require(queue.makeCommandBuffer()), row = (texture.width * 4 + 255) / 256 * 256
+        let store = try #require(device.makeBuffer(length: row * texture.height)), blit = try #require(buffer.makeBlitCommandEncoder())
+        blit.copy(from: texture, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(), sourceSize: MTLSize(width: texture.width, height: texture.height, depth: 1),
+                  to: store, destinationOffset: 0, destinationBytesPerRow: row, destinationBytesPerImage: row * texture.height)
+        blit.endEncoding(); buffer.commit(); buffer.waitUntilCompleted()
+        let bytes = UnsafeRawBufferPointer(start: store.contents(), count: store.length)
+        return (0..<3).map { channel in
+            var sum = 0
+            for y in 0..<texture.height { for x in 0..<texture.width { sum += Int(bytes[y * row + x * 4 + channel]) } }
+            return sum / (texture.width * texture.height)
+        }
+    }
+
+    private func photo(_ width: Int, _ height: Int, left: CGColor, right: CGColor) throws -> URL {
+        let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
+        context.setFillColor(left); context.fill(CGRect(x: 0, y: 0, width: width / 2, height: height))
+        context.setFillColor(right); context.fill(CGRect(x: width / 2, y: 0, width: width - width / 2, height: height))
+        let url = FileManager.default.temporaryDirectory.appending(path: "atmos-\(UUID().uuidString).png")
+        try NSBitmapImageRep(cgImage: context.makeImage()!).representation(using: .png, properties: [:])!.write(to: url)
+        return url
+    }
+
+    @Test func photosLoadUprightInTheRightColors() throws {
+        defer { finish() }
+        let file = try photo(400, 100, left: CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1), right: CGColor(srgbRed: 0, green: 0, blue: 1, alpha: 1))
+        defer { try? FileManager.default.removeItem(at: file) }
+        let item = try folder.add(file)
+        #expect(item.kind == .photo)
+        let texture = try #require(PhotoSource(folder.url(of: item)!, item, device: device).picture(context(), options()))
+        #expect(texture.width == 400 && texture.height == 100)
+        let color = try average(texture)
+        #expect(abs(color[0] - 127) < 3 && color[1] < 3 && abs(color[2] - 127) < 3)
+    }
+
+    @Test func everyOptionChangesAPhoto() throws {
+        defer { finish(); OwnScene.library = .standard }
+        OwnScene.library = folder
+        let file = try photo(400, 100, left: CGColor(srgbRed: 1, green: 0.2, blue: 0, alpha: 1), right: CGColor(srgbRed: 0, green: 0.4, blue: 1, alpha: 1))
+        defer { try? FileManager.default.removeItem(at: file) }
+        let item = try folder.add(file)
+        func look(_ values: [String: OptionValue], pointer: SIMD2<Float> = .zero, effects: [LayerSettings] = []) throws -> [UInt8] {
+            let scene = Composition(backdrop: LayerSettings(sceneID: "own", values: ["source": .text(item.text)].merging(values) { $1 }), clock: nil, effects: effects)
+            let renderer = try FrameRenderer(composition: scene), pixels = try FrameRenderer.makeBuffer(from: FrameRenderer.makePool(width: 320, height: 200))
+            renderer.pointer = pointer
+            try renderer.render(into: pixels, date: noon, motion: 0)
+            CVPixelBufferLockBaseAddress(pixels, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+            return Array(UnsafeRawBufferPointer(start: CVPixelBufferGetBaseAddress(pixels)!, count: CVPixelBufferGetBytesPerRow(pixels) * 200))
+        }
+        func pixel(_ image: [UInt8], _ x: Int, _ y: Int) -> [Int] { (0..<3).map { Int(image[y * image.count / 200 + x * 4 + $0]) } }
+        let plain = try look([:]), fit = try look(["fit": .text("fit")])
+        // Covering the display: red on the left, blue on the right, at every height.
+        for y in [2, 100, 197] { #expect(pixel(plain, 20, y) == [0, 51, 255] && pixel(plain, 300, y) == [255, 102, 0]) }
+        // Showing all of it: 320 by 80 in the middle, and dark above.
+        #expect(pixel(fit, 20, 100) == [0, 51, 255] && pixel(fit, 20, 5)[2] < 130)
+        #expect(pixel(try look(["dim": .number(1)]), 20, 100)[2] < 40)
+        #expect(try look(["blur": .number(1)]) != plain)
+        let deep = [LayerSettings(sceneID: "parallax", values: ["strength": .number(1)])]
+        let left = try look([:], pointer: SIMD2(-1, 0), effects: deep), right = try look([:], pointer: SIMD2(1, 0), effects: deep)
+        #expect(left != right)
+        // No edge shows, however far it moves.
+        for y in [0, 199] { #expect(pixel(left, 0, y) == [0, 51, 255] && pixel(right, 319, y) == [255, 102, 0]) }
+    }
+
+    /// A second of red, then a second of green.
+    private func film() async throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appending(path: "atmos-\(UUID().uuidString).mp4"), writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+        let input = AVAssetWriterInput(mediaType: .video, outputSettings: [AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 320, AVVideoHeightKey: 192])
+        input.expectsMediaDataInRealTime = false
+        let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
+        writer.add(input); writer.startWriting(); writer.startSession(atSourceTime: .zero)
+        for frame in 0..<40 {
+            var made: CVPixelBuffer?
+            CVPixelBufferCreate(nil, 320, 192, kCVPixelFormatType_32BGRA, nil, &made)
+            let pixels = made!
+            CVPixelBufferLockBaseAddress(pixels, [])
+            var color: UInt32 = frame < 20 ? 0xFFE0_1010 : 0xFF10_E010
+            memset_pattern4(CVPixelBufferGetBaseAddress(pixels)!, &color, CVPixelBufferGetBytesPerRow(pixels) * 192)
+            CVPixelBufferUnlockBaseAddress(pixels, [])
+            while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+            adaptor.append(pixels, withPresentationTime: CMTime(value: Int64(frame), timescale: 20))
+        }
+        input.markAsFinished()
+        await writer.finishWriting()
+        return url
+    }
+
+    @Test func videosPlayLoopAndRest() async throws {
+        defer { finish() }
+        let file = try await film()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let item = try folder.add(file)
+        #expect(item.kind == .video)
+        let source = VideoSource(folder.url(of: item)!, item, device: device)
+        var seen: [String] = []
+        // Five seconds of a two-second film: both colors must come around again.
+        for _ in 0..<100 {
+            if let texture = source.picture(context(), options()) {
+                let color = try average(texture), name = color[2] > color[1] ? "red" : "green"
+                if seen.last != name { seen.append(name) }
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        #expect(seen.count >= 4, "\(seen)")
+        // Hidden behind windows it stops, and shows the picture it had.
+        for _ in 0..<5 { _ = source.picture(context(isIdle: true), options()); try await Task.sleep(for: .milliseconds(600)) }
+        let resting = try average(try #require(source.picture(context(isIdle: true), options())))
+        try await Task.sleep(for: .milliseconds(1000))
+        #expect(try average(try #require(source.picture(context(isIdle: true), options()))) == resting)
+    }
+
+    @Test func missingAndForeignSourcesShowAPlainScene() throws {
+        for text in ["", "photo|gone.jpg|Gone", "photo|../settings.json|Sneaky", "video|gone.mp4|Gone"] {
+            let look = Composition(backdrop: LayerSettings(sceneID: "own", values: ["source": .text(text)]), clock: nil)
+            _ = try FrameRenderer.image(of: look, width: 64, height: 40, date: noon)
+        }
+    }
+
+    @Test func pagesOnlyReachTheirOwnFolder() throws {
+        defer { finish() }
+        let page = folder.folder.appending(path: "page"), secret = folder.folder.appending(path: "secret.txt")
+        try FileManager.default.createDirectory(at: page, withIntermediateDirectories: true)
+        try Data("hi".utf8).write(to: page.appending(path: "index.html")); try Data("no".utf8).write(to: secret)
+        try FileManager.default.createSymbolicLink(at: page.appending(path: "link.txt"), withDestinationURL: secret)
+        let files = PageFiles(folder: page)
+        #expect(files.file(for: files.address(of: "index.html")) != nil)
+        for path in ["../secret.txt", "%2e%2e/secret.txt", "link.txt", "a/../../secret.txt"] { #expect(files.file(for: URL(string: "atmos-page://page/\(path)")!) == nil, "\(path)") }
     }
 }

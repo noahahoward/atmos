@@ -79,6 +79,7 @@ public final class WallpaperSurface: @unchecked Sendable {
                     do { lock = try FrameRenderer(composition: composition, backdrops: backdrops) } catch { report(error) }
                 }
             } else { lock = nil }
+            backdrops.keepOnly([look.desktop, look.lock].compactMap { $0 })
             applyInset()
             preparedSecond = 0
             redrawIfStopped()
@@ -306,7 +307,10 @@ public final class WallpaperSurface: @unchecked Sendable {
         if let pointerSource, desktop.followsPointer || lock?.followsPointer == true {
             pointer += (pointerSource() - pointer) * Float(1 - exp(-min(elapsed, 0.25) * 6))
         }
-        for renderer in [desktop, lock] { renderer?.isCalm = isCalm; renderer?.movesFaces = movesFaces; renderer?.pointer = pointer }
+        for renderer in [desktop, lock] {
+            renderer?.isCalm = isCalm; renderer?.movesFaces = movesFaces; renderer?.pointer = pointer
+            renderer?.isIdle = state.frameRate <= 1; renderer?.scale = Float(scale * resolution)
+        }
         // Both looks, since both show while one fades into the other.
         for renderer in [desktop, lock] { renderer?.isLocked = state.hidesPrivateDetails }
         // There is no menu bar on the lock screen, so its look needs no shade.

@@ -4,6 +4,13 @@ import Metal
 import MetalPerformanceShaders
 import os
 
+/// Core Graphics on macOS 27.3 sometimes paints one drawing's color along the edges of another when several threads draw
+/// at once, even into separate contexts. So drawings take turns.
+enum DrawingTurn {
+    private static let lock = OSAllocatedUnfairLock()
+    static func take(_ draw: () -> Void) { lock.withLockUnchecked(draw) }
+}
+
 /// Shaders shared by every clock and widget.
 struct FacePipelines {
     fileprivate let ink: any MTLRenderPipelineState, glass: any MTLRenderPipelineState
@@ -175,17 +182,13 @@ final class FaceLayer {
         return SIMD4(origin.x.rounded(), origin.y.rounded(), extent.x, extent.y)
     }
 
-    /// Core Graphics on macOS 27.3 sometimes paints one drawing's color along the edges of another when several threads draw
-    /// at once, even into separate contexts. So faces take turns.
-    private static let drawingTurn = OSAllocatedUnfairLock()
-
     private static func rasterize(_ part: ClockPart, _ plan: Plan, on device: any MTLDevice) throws -> Raster {
         let width = plan.width, height = plan.height
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { throw RenderingError.resourceCreationFailed("clock bitmap") }
-        drawingTurn.withLockUnchecked {
+        DrawingTurn.take {
             plan.face.draw(part, at: plan.moment, options: plan.options, reference: CGFloat(plan.reference), size: CGSize(width: width, height: height), in: context)
         }
         // `data` belongs to the context, which Swift may otherwise free after its last mention, before the pixels are copied.

@@ -71,6 +71,11 @@ final class AppModel {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
     }
 
+    /// Whether any saved look shows this photo, video or page.
+    func uses(_ item: MediaReference) -> Bool {
+        settings.everyComposition.contains { $0.backdrop.values["source"] == .text(item.text) }
+    }
+
     static let mostWidgets = 12
     var selectedWidget: UUID?
 
