@@ -20,7 +20,9 @@ targets:
   Atmos:
     type: application
     platform: macOS
-    sources: [App]
+    sources:
+      - App
+      - { path: THIRD_PARTY.md, buildPhase: resources }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.noahahoward.atmos

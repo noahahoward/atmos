@@ -1,6 +1,9 @@
 #!/bin/bash
 # Builds Atmos and installs or updates it in ~/Applications, leaving no build files behind.
+# With --package <file.zip>, makes the release download instead of installing.
 set -euo pipefail
+package=""
+if [ "${1:-}" = "--package" ]; then package="$(cd "$(dirname "${2:?file name}")" && pwd)/$(basename "$2")"; fi
 cd "$(dirname "$0")/.."
 app="$HOME/Applications/Atmos.app"
 appex="Contents/Extensions/AtmosWallpaper.appex"
@@ -19,6 +22,11 @@ xcodegen generate --quiet
 if ! xcodebuild -project Atmos.xcodeproj -scheme Atmos -configuration Release -derivedDataPath "$build" \
     -destination 'platform=macOS' build > "$build/log" 2>&1; then
   grep -E 'error:' "$build/log" | sort -u; exit 1
+fi
+if [ -n "$package" ]; then
+  codesign --verify --deep --strict "$built"
+  ditto -c -k --keepParent "$built" "$package"
+  echo "Packaged $package"; exit 0
 fi
 mkdir -p "$HOME/Applications"
 staged="$HOME/Applications/.Atmos-installing.app"
