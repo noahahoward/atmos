@@ -53,6 +53,10 @@ struct ScenePreview: NSViewRepresentable {
         override func layout() {
             super.layout()
             guard bounds.width > 0, bounds.height > 0 else { return }
+            // The preview is a small display, so its menu bar is small too.
+            if let screen = window?.screen {
+                surface?.setMenuBarHeight((screen.frame.maxY - screen.visibleFrame.maxY) * bounds.height / screen.frame.height)
+            }
             surface?.resize(to: bounds.size, scale: window?.backingScaleFactor ?? 2)
         }
 

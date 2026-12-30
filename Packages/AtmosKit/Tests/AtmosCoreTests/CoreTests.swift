@@ -186,6 +186,13 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(WindowCoverage.isCovered(left, by: [left]))
         #expect(!WindowCoverage.isCovered(left, by: [display]))
     }
+    @Test func findsTheMenuBarOfEachDisplay() {
+        let left = CGRect(x: -800, y: -100, width: 800, height: 500), menu = CGRect(x: 40, y: 0, width: 200, height: 60)
+        let windows = [menu, CGRect(x: -800, y: -100, width: 800, height: 24), CGRect(x: 0, y: 0, width: 1000, height: 39)]
+        #expect(WindowCoverage.menuBarHeight(on: display, in: windows) == 39)
+        #expect(WindowCoverage.menuBarHeight(on: left, in: windows) == 24)
+        #expect(WindowCoverage.menuBarHeight(on: display, in: [menu]) == nil)
+    }
     @Test func maximizedWindowBelowTheMenuBarCovers() {
         #expect(WindowCoverage.isCovered(display, by: [CGRect(x: 0, y: 25, width: 1000, height: 475)]))
         #expect(!WindowCoverage.isCovered(display, by: [CGRect(x: 0, y: 25, width: 800, height: 475)]))

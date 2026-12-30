@@ -12,6 +12,9 @@ final class SurfaceRegistry {
         let watchedDisplay: CGDirectDisplayID?
         var isCovered = false
         var isUnlocked: Bool?
+        var menuBarHeight: CGFloat?
+        /// Checks in a row without a menu bar. It also disappears for a moment during system animations.
+        var checksWithoutMenuBar = 0
         var teardown: DispatchWorkItem?
         init(context: CAContext, surface: WallpaperSurface, displayUUID: String?, watchedDisplay: CGDirectDisplayID?) {
             self.context = context; self.surface = surface; self.displayUUID = displayUUID; self.watchedDisplay = watchedDisplay
@@ -25,6 +28,7 @@ final class SurfaceRegistry {
     /// Rides out the invalidate and re-acquire pair macOS sends when a display flickers.
     private static let teardownDelay = 10.0
     private var coverageTimer: (any DispatchSourceTimer)?
+    private var menuBarText = MenuBarText.automatic
 
     func start() {
         WallpaperLiveness.standard.answerQuestions(on: queue) { [self] in entries.values.contains { $0.watchedDisplay != nil } }
@@ -59,7 +63,8 @@ final class SurfaceRegistry {
                 Self.applyPower(to: surface)
                 let isUnlocked = Self.isScreenUnlocked()
                 surface.setPlayback { $0.mayShowPrivateDetails = isUnlocked }
-                surface.setMenuBarText(settings.menuBarText)
+                menuBarText = settings.menuBarText
+                surface.setMenuBarText(menuBarText)
                 context.layer = surface.root
                 CATransaction.flush()
                 entries[id] = Entry(context: context, surface: surface, displayUUID: uuid,
@@ -132,6 +137,7 @@ final class SurfaceRegistry {
             entry.surface.setPlayback { $0.mayShowPrivateDetails = isUnlocked }
             extensionLog("screen unlocked=\(isUnlocked)")
         }
+        if isUnlocked, menuBarText != .automatic { for entry in watched { followMenuBar(entry) } }
         let windows = WindowCoverage.windowFrames()
         for entry in watched {
             let isCovered = WindowCoverage.isCovered(CGDisplayBounds(entry.watchedDisplay!), by: windows)
@@ -142,8 +148,18 @@ final class SurfaceRegistry {
         }
     }
 
+    private func followMenuBar(_ entry: Entry) {
+        let height = WindowCoverage.menuBarHeight(on: CGDisplayBounds(entry.watchedDisplay!))
+        entry.checksWithoutMenuBar = height == nil ? entry.checksWithoutMenuBar + 1 : 0
+        guard height != entry.menuBarHeight, height != nil || entry.checksWithoutMenuBar >= 6 else { return }
+        entry.menuBarHeight = height
+        entry.surface.setMenuBarHeight(height ?? 0)
+        extensionLog("menu bar height=\(height ?? 0)")
+    }
+
     private func applySettings() {
         let settings = SettingsReader.shared.current()
+        menuBarText = settings.menuBarText
         for entry in entries.values {
             entry.surface.setLook(settings.look(forDisplay: entry.displayUUID))
             entry.surface.setQuality(settings.quality)

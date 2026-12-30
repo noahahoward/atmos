@@ -237,11 +237,14 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         surface.setDateSource { noon }
         surface.setLook(Look(bare))
         try await Task.sleep(for: .milliseconds(100))
-        let plain = try brightness(surface, 0..<24), below = try brightness(surface, 130..<200)
+        let plain = try brightness(surface, 0..<24), below = try brightness(surface, 24..<200)
         surface.setMenuBarText(.white)
         try await Task.sleep(for: .milliseconds(100))
+        #expect(try brightness(surface, 0..<24) == plain)  // Nothing until the display is known to have a menu bar.
+        surface.setMenuBarHeight(24)
+        try await Task.sleep(for: .milliseconds(100))
         #expect(try brightness(surface, 0..<24) < plain * 0.6)
-        #expect(try brightness(surface, 130..<200) == below)
+        #expect(try brightness(surface, 24..<200) == below)
         surface.setMenuBarText(.black)
         try await Task.sleep(for: .milliseconds(100))
         #expect(try brightness(surface, 0..<24) > plain + 15)

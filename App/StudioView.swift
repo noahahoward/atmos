@@ -123,7 +123,7 @@ struct StudioView: View {
                 } label: {
                     Text("Menu bar text")
                     Text(model.menuBarText == .automatic ? "macOS chooses. Pick a color if the menu bar is hard to read."
-                                                         : "Shades the top of the desktop so that macOS uses \(model.menuBarText.rawValue) text.")
+                                                         : "Tints the strip behind the menu bar so that macOS uses \(model.menuBarText.rawValue) text.")
                 }
             }
             Section("Quality on All Displays") {

@@ -56,7 +56,7 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   macOS are always drawn that way, since macOS decides where they appear, and saved stills never read the calendar at all.
   Names show only when both the mode macOS reports and the login session say the screen is unlocked; anything unknown hides them.
 - **Menu bar text has no setting in macOS**, which judges the live picture behind the bar and ignores windows over it. Atmos
-  shades that strip instead (`MenuBarText`). Measured on macOS 27.3.1: the text changed within two seconds.
+  tints that strip instead (`MenuBarText`), in a deeper shade of the scene's own color and exactly as tall as the menu bar. Measured on macOS 27.3.1: the text changed within two seconds.
 - **Settings only ever gain optional keys**, so files from older versions keep loading.
 
 ## Known limitations

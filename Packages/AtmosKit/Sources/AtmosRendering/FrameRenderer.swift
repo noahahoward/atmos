@@ -33,13 +33,13 @@ public final class FrameRenderer {
     public var clockRedrawCount: Int { clock.redrawCount }
     /// Where widgets get facts about this Mac.
     var readings: @Sendable (SystemReadings.Needs) -> SystemReadings = { SystemReadings.latest($0) }
-    /// A strip along the top that makes macOS choose a certain color for the menu bar's text.
+    /// A strip behind the menu bar that makes macOS choose a certain color for its text.
     public struct MenuBarShade: Hashable, Sendable {
-        /// 0 for black, 1 for white.
+        /// 0 for a dark strip, 1 for a light one.
         var light: Float
         var amount: Float
-        /// Pixels from the top at which the strip starts to fade, and at which it is gone.
-        var solid: Float, end: Float
+        /// Pixels from the top.
+        var height: Float
     }
     public var menuBarShade: MenuBarShade?
 
@@ -70,12 +70,18 @@ public final class FrameRenderer {
         }
         """, fragment: "overlay", pixelFormat: Self.pixelFormat, blended: true)
         shadePipeline = try makePipeline(device: device, source: """
-        struct Shade { float light, amount, solid, end; };
-        fragment float4 menuBarShade(float4 position [[position]], constant Shade &u [[buffer(0)]]) {
-            float alpha = u.amount * (1 - smoothstep(u.solid, u.end, position.y));
-            return float4(float3(u.light) * alpha, alpha);
+        struct Shade { float light, amount, height; };
+        fragment float4 menuBarShade(float4 position [[position]], constant Shade &u [[buffer(0)]], float4 scene [[color(0)]]) {
+            if (position.y >= u.height) discard_fragment();
+            float3 color = scene.rgb;
+            float brightness = dot(color, float3(0.2126, 0.7152, 0.0722));
+            // Deepens the scene's own color rather than graying it, and hardly touches what already suits the text.
+            float3 deep = pow(color, 2.6) * 0.34, pale = mix(color, float3(1), 0.8);
+            float3 dark = mix(color, deep, mix(0.25, 0.86, smoothstep(0.04, 0.32, brightness)));
+            float3 bright = mix(color, pale, mix(1.0, 0.25, smoothstep(0.55, 0.92, brightness)));
+            return float4(mix(color, u.light > 0.5 ? bright : dark, u.amount), 1);
         }
-        """, fragment: "menuBarShade", pixelFormat: Self.pixelFormat, blended: true)
+        """, fragment: "menuBarShade", pixelFormat: Self.pixelFormat, blended: false)
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &textures) == kCVReturnSuccess else { throw RenderingError.resourceCreationFailed("texture cache") }
     }
 

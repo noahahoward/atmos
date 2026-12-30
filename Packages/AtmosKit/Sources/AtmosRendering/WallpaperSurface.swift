@@ -29,7 +29,7 @@ public final class WallpaperSurface: @unchecked Sendable {
     private var motion = 0.0
     private var trailingInset: CGFloat = 0
     private var preparedSecond = 0.0
-    private var menuBarText = MenuBarText.automatic
+    private var menuBarText = MenuBarText.automatic, menuBarHeight: CGFloat = 0
     private var lastPixels: CVPixelBuffer?
     /// Whether `lastPixels` was drawn while private details could show, in either look.
     private var lastIsPrivate = false
@@ -104,11 +104,18 @@ public final class WallpaperSurface: @unchecked Sendable {
         }
     }
 
-    /// Menu bars are 24 to 39 points tall, depending on the notch. The shade fades out well below, so that it has no visible edge.
+    /// In points; 0 when the display shows no menu bar.
+    public func setMenuBarHeight(_ height: CGFloat) {
+        queue.async { [self] in
+            guard height != menuBarHeight else { return }
+            menuBarHeight = height
+            redrawIfStopped()
+        }
+    }
+
     private var menuBarShade: FrameRenderer.MenuBarShade? {
-        guard menuBarText != .automatic, !state.isPreview else { return nil }
-        let pixels = Float(scale * resolution)
-        return .init(light: menuBarText == .black ? 1 : 0, amount: 0.72, solid: 6 * pixels, end: 120 * pixels)
+        guard menuBarText != .automatic, menuBarHeight > 0, !state.isPreview else { return nil }
+        return .init(light: menuBarText == .black ? 1 : 0, amount: 1, height: Float((menuBarHeight * scale * resolution).rounded()))
     }
 
     public func setPlayback(_ change: @escaping @Sendable (inout PlaybackState) -> Void) {

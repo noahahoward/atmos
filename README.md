@@ -60,7 +60,7 @@ and the time, unless you choose to show names. macOS may ask for permission agai
 ### If the menu bar is hard to read
 
 macOS makes menu bar text black or white to suit the wallpaper behind it. To choose for yourself, for example because
-another app covers that strip, set **Menu bar text** to White or Black in Atmos. It shades the top of the desktop to match.
+another app covers that strip, set **Menu bar text** to White or Black in Atmos. It tints the strip behind the menu bar to match.
 
 ## About
 

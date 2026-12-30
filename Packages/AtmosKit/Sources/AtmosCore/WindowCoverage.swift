@@ -38,4 +38,19 @@ public enum WindowCoverage {
             return CGRect(dictionaryRepresentation: bounds)
         }
     }
+
+    /// Height of the menu bar on a display, or nil when it shows none.
+    public static func menuBarHeight(on display: CGRect) -> CGFloat? {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return menuBarHeight(on: display, in: list.compactMap { window in
+            guard window[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.mainMenuWindow)),
+                  let bounds = window[kCGWindowBounds as String] as? NSDictionary else { return nil }
+            return CGRect(dictionaryRepresentation: bounds)
+        })
+    }
+
+    /// The menu bar is as wide as its display and touches its top. Its level is shared with small windows, such as menus.
+    static func menuBarHeight(on display: CGRect, in windows: [CGRect]) -> CGFloat? {
+        windows.first { abs($0.minY - display.minY) < 1 && abs($0.minX - display.minX) < 1 && abs($0.width - display.width) < 1 && $0.height > 10 && $0.height < 100 }?.height
+    }
 }
