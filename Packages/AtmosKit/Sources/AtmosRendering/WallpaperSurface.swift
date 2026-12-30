@@ -62,6 +62,15 @@ public final class WallpaperSurface: @unchecked Sendable {
         queue.async { [self] in dateSource = source; redrawIfStopped() }
     }
 
+    /// Keeps the clock clear of controls floating over the right edge of a preview.
+    public func setClockTrailingInset(_ pixels: Float) {
+        queue.async { [self] in
+            guard pixels != renderer.clockTrailingInset else { return }
+            renderer.clockTrailingInset = pixels
+            redrawIfStopped()
+        }
+    }
+
     public func resize(to size: CGSize, scale: CGFloat) {
         queue.async { [self] in
             layOut(size, scale)

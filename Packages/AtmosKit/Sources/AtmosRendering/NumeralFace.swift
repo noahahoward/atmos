@@ -1,6 +1,9 @@
 import AppKit
 import AtmosCore
 
+/// Which parts of a face to draw. With a glass material, `shapes` becomes glass and `details` stays flat for legibility.
+enum ClockPart { case everything, shapes, details }
+
 /// A clock drawn with Core Graphics. Redrawn only when `content` changes.
 protocol ClockFace: Sendable {
     var descriptor: SceneDescriptor { get }
@@ -8,7 +11,7 @@ protocol ClockFace: Sendable {
     func content(date: Date, options: ResolvedOptions) -> [String]
     /// Size in pixels for a display whose shorter side is `reference` pixels.
     func size(content: [String], options: ResolvedOptions, reference: CGFloat) -> CGSize
-    func draw(_ content: [String], options: ResolvedOptions, reference: CGFloat, size: CGSize, in context: CGContext)
+    func draw(_ part: ClockPart, of content: [String], options: ResolvedOptions, reference: CGFloat, size: CGSize, in context: CGContext)
 }
 
 /// Large typographic time with a quiet date line.
@@ -19,6 +22,7 @@ struct NumeralFace: ClockFace {
         ]), default: .text("expanded")),
         SceneOption("weight", "Weight", .range(0...1), default: .number(0.25)),
         SceneOption("color", "Color", .color(["#FFFFFF", "#F4E9D8", "#FFC9A3", "#BFD9F2", "#C9E4D0", "#10151C"]), default: .text("#FFFFFF")),
+    ] + GlassMaterial.options + [
         SceneOption("scale", "Size", .range(0.5...2), default: .number(1)),
         SceneOption("position", "Position", .choice([
             .init("top", "Top"), .init("center", "Center"), .init("bottom", "Bottom"),
@@ -58,13 +62,16 @@ struct NumeralFace: ClockFace {
         return CGSize(width: ceil(width + padding * 2), height: ceil(lines.reduce(0) { $0 + $1.height } + padding * 2))
     }
 
-    func draw(_ content: [String], options: ResolvedOptions, reference: CGFloat, size: CGSize, in context: CGContext) {
+    func draw(_ part: ClockPart, of content: [String], options: ResolvedOptions, reference: CGFloat, size: CGSize, in context: CGContext) {
         let padding = reference * 0.03
         let isDark = { (c: RGB) in 0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue < 0.4 }(options.color("color"))
-        context.setShadow(offset: .zero, blur: reference * 0.02, color: CGColor(gray: isDark ? 1 : 0, alpha: 0.28))
+        // Glass casts its own shadow.
+        if part != .shapes { context.setShadow(offset: .zero, blur: reference * 0.02, color: CGColor(gray: isDark ? 1 : 0, alpha: 0.28)) }
         context.beginTransparencyLayer(auxiliaryInfo: nil)
         var top = size.height - padding
-        for (line, height) in lines(content, options, reference) {
+        for (index, (line, height)) in lines(content, options, reference).enumerated() {
+            defer { top -= height }
+            guard part == .everything || (part == .shapes) == (index == 0) else { continue }
             let width = CTLineGetTypographicBounds(line, nil, nil, nil)
             let x: CGFloat = switch options.text("position") {
             case "bottomLeft": padding
@@ -73,7 +80,6 @@ struct NumeralFace: ClockFace {
             }
             context.textPosition = CGPoint(x: x, y: top - height * 0.80)
             CTLineDraw(line, context)
-            top -= height
         }
         context.endTransparencyLayer()
     }

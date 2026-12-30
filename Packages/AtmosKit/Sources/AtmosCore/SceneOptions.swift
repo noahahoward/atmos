@@ -35,10 +35,18 @@ public struct SceneOption: Hashable, Sendable, Identifiable {
         case color([String])
     }
 
-    public let id: String, label: String, kind: Kind, defaultValue: OptionValue
+    /// Another option of the same scene having a certain value.
+    public struct Condition: Hashable, Sendable {
+        public let option: String, value: OptionValue
+        public init(_ option: String, _ value: OptionValue) { self.option = option; self.value = value }
+    }
 
-    public init(_ id: String, _ label: String, _ kind: Kind, default defaultValue: OptionValue) {
-        self.id = id; self.label = label; self.kind = kind; self.defaultValue = defaultValue
+    public let id: String, label: String, kind: Kind, defaultValue: OptionValue
+    /// When set, the option only matters, and is only shown, while this holds.
+    public let shownWhen: Condition?
+
+    public init(_ id: String, _ label: String, _ kind: Kind, default defaultValue: OptionValue, shownWhen: Condition? = nil) {
+        self.id = id; self.label = label; self.kind = kind; self.defaultValue = defaultValue; self.shownWhen = shownWhen
     }
 
     /// The stored value if it suits this option, clamped to range; otherwise the default.
@@ -60,6 +68,12 @@ public struct SceneDescriptor: Hashable, Sendable, Identifiable {
 
     public init(id: String, name: String, options: [SceneOption]) {
         self.id = id; self.name = name; self.options = options
+    }
+
+    /// The options worth showing for the current values.
+    public func visibleOptions(_ values: [String: OptionValue]) -> [SceneOption] {
+        let resolved = resolve(values)
+        return options.filter { option in option.shownWhen.map { resolved.values[$0.option] == $0.value } ?? true }
     }
 
     public func resolve(_ values: [String: OptionValue]) -> ResolvedOptions {

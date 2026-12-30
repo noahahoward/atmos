@@ -29,6 +29,33 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         #expect(Set(looks).count == 3)
     }
 
+    @Test func glassIsRepeatableAndDiffersFromSolid() throws {
+        let glass: [String: OptionValue] = ["material": .text("glass")]
+        #expect(try pixels(clock: glass) == pixels(clock: glass))
+        #expect(try pixels(clock: glass) != pixels())
+    }
+
+    @Test(arguments: [("frost", OptionValue.number(1)), ("frost", .number(0)), ("depth", .number(0)), ("color", .text("#FFC9A3")), ("date", .bool(false))])
+    func glassOptionChangesPixels(key: String, value: OptionValue) throws {
+        #expect(try pixels(clock: ["material": .text("glass")]) != pixels(clock: ["material": .text("glass"), key: value]))
+    }
+
+    @Test func glassShowsTheSceneBehindIt() throws {
+        // Same clock, different sky: the middle of a clear glass stroke must change with it.
+        let clear: [String: OptionValue] = ["material": .text("glass"), "frost": .number(0), "weight": .number(1)]
+        let day = try pixels(backdrop: ["time": .text("day")], clock: clear), night = try pixels(backdrop: ["time": .text("night")], clock: clear)
+        let solid: [String: OptionValue] = ["weight": .number(1)]
+        let solidDay = try pixels(backdrop: ["time": .text("day")], clock: solid), solidNight = try pixels(backdrop: ["time": .text("night")], clock: solid)
+        // Pixels a solid clock covers completely are the ones that match across both skies.
+        let covered = solidDay.indices.filter { $0 % 4 == 1 && solidDay[$0] == 255 && solidNight[$0] == 255 }
+        #expect(covered.count > 500)
+        #expect(covered.filter { abs(Int(day[$0]) - Int(night[$0])) > 20 }.count > covered.count * 8 / 10)
+    }
+
+    @Test(arguments: ["top", "bottomLeft", "bottomRight"]) func oversizedGlassStaysInBounds(position: String) throws {
+        _ = try pixels(clock: ["material": .text("glass"), "scale": .number(2), "seconds": .bool(true), "position": .text(position)])
+    }
+
     @Test func timeFormatChangesPixels() throws {
         let evening = noon.addingTimeInterval(6 * 3600)
         #expect(try pixels(clock: ["format": .text("12")], date: evening) != pixels(clock: ["format": .text("24")], date: evening))

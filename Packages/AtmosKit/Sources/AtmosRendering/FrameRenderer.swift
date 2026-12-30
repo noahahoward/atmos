@@ -12,6 +12,8 @@ public final class FrameRenderer {
     private var backdrop: any BackdropScene
     private var textures: CVMetalTextureCache?
     public var composition: Composition
+    /// Pixels at the right edge the clock keeps clear of, for controls floating over a preview.
+    public var clockTrailingInset: Float = 0
     public var clockRedrawCount: Int { clock.redrawCount }
 
     public init(composition: Composition) throws {
@@ -34,25 +36,34 @@ public final class FrameRenderer {
         CVMetalTextureCacheCreateTextureFromImage(nil, textures!, pixels, nil, Self.pixelFormat, width, height, 0, &wrapped)
         guard let wrapped, let target = CVMetalTextureGetTexture(wrapped), let buffer = commands.makeCommandBuffer()
         else { throw RenderingError.resourceCreationFailed("frame target") }
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = target
-        pass.colorAttachments[0].loadAction = .dontCare
-        pass.colorAttachments[0].storeAction = .store
-        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { throw RenderingError.resourceCreationFailed("encoder") }
+        defer { CVMetalTextureCacheFlush(textures!, 0) }
         let size = SIMD2(Float(width), Float(height))
+        var placed = try composition.clock.flatMap {
+            try clock.place($0, date: date, size: size, trailingInset: clockTrailingInset, opacity: clockOpacity, in: buffer)
+        }
+        var encoder = try Self.beginPass(on: target, keeping: false, in: buffer)
         backdrop.encode(into: encoder, context: FrameContext(size: size, daylight: DaylightClock(date: date), motion: motion),
                         options: type.descriptor.resolve(composition.backdrop.values))
-        defer { CVMetalTextureCacheFlush(textures!, 0) }
-        do {
-            if let settings = composition.clock { try clock.encode(into: encoder, settings: settings, date: date, size: size, opacity: clockOpacity) }
-        } catch {
+        if placed?.isGlass == true {
+            // Glass needs the finished backdrop to look through.
             encoder.endEncoding()
-            throw error
+            try clock.captureBackground(for: &placed!, target: target, in: buffer)
+            encoder = try Self.beginPass(on: target, keeping: true, in: buffer)
         }
+        if let placed { clock.draw(placed, into: encoder) }
         encoder.endEncoding()
         buffer.commit()
         buffer.waitUntilCompleted()
         if let error = buffer.error { throw error }
+    }
+
+    private static func beginPass(on target: any MTLTexture, keeping: Bool, in buffer: any MTLCommandBuffer) throws -> any MTLRenderCommandEncoder {
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = keeping ? .load : .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { throw RenderingError.resourceCreationFailed("encoder") }
+        return encoder
     }
 
     public static func makePool(width: Int, height: Int) throws -> CVPixelBufferPool {

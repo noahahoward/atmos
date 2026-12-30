@@ -2,7 +2,7 @@
 
 Live, customizable wallpaper for the macOS desktop **and lock screen**. Free, and distributed only through GitHub.
 
-This is an early version with one scene (Ridgeline, mountains that follow the time of day) and one clock (Numeral).
+This is an early version with one scene (Ridgeline, mountains that follow the time of day) and one clock (Numeral), in solid color or Liquid Glass.
 
 ## Build and run
 

@@ -9,31 +9,42 @@ struct StudioView: View {
     @State private var hour = 12.0
 
     var body: some View {
-        HStack(spacing: 0) {
-            preview
-            inspector.frame(width: 320)
-        }
-        .ignoresSafeArea(edges: .top)
+        ScenePreview(composition: model.composition, isLocked: isLocked, hour: isScrubbing ? hour : nil, trailingInset: coveredWidth)
+            .overlay(alignment: .bottom) { previewControls.padding(16).padding(.trailing, coveredWidth) }
+            .overlay(alignment: .trailing) {
+                if showsInspector {
+                    inspector.frame(width: Self.inspectorWidth)
+                        .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                        .clipShape(.rect(cornerRadius: 22))
+                        .padding(Self.inspectorMargin)
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .ignoresSafeArea()
     }
 
-    private var preview: some View {
-        ScenePreview(composition: model.composition, isLocked: isLocked, hour: isScrubbing ? hour : nil)
-            .overlay(alignment: .bottom) {
-                HStack(spacing: 14) {
-                    Picker("Preview", selection: $isLocked) {
-                        Text("Desktop").tag(false)
-                        Text("Lock Screen").tag(true)
-                    }
-                    .pickerStyle(.segmented).labelsHidden().fixedSize()
-                    Slider(value: Binding(get: { isScrubbing ? hour : DaylightClock(date: Date()).hour }, set: { hour = $0; isScrubbing = true }), in: 0...23.99) { Text("Preview time of day") }
-                        .labelsHidden().frame(maxWidth: 220)
-                    Button("Now") { isScrubbing = false }.disabled(!isScrubbing)
-                }
-                .controlSize(.small)
-                .padding(.horizontal, 14).padding(.vertical, 9)
-                .glassEffect(.regular, in: .capsule)
-                .padding(16)
+    private static let inspectorWidth = 316.0, inspectorMargin = 10.0
+    @State private var showsInspector = true
+    private var coveredWidth: Double { showsInspector ? Self.inspectorWidth + Self.inspectorMargin : 0 }
+
+    private var previewControls: some View {
+        HStack(spacing: 14) {
+            Picker("Preview", selection: $isLocked) {
+                Text("Desktop").tag(false)
+                Text("Lock Screen").tag(true)
             }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
+            Slider(value: Binding(get: { isScrubbing ? hour : DaylightClock(date: Date()).hour }, set: { hour = $0; isScrubbing = true }), in: 0...23.99) { Text("Preview time of day") }
+                .labelsHidden().frame(maxWidth: 220)
+            Button("Now") { isScrubbing = false }.disabled(!isScrubbing)
+            Button(showsInspector ? "Hide Controls" : "Show Controls", systemImage: "sidebar.trailing") {
+                withAnimation(.smooth) { showsInspector.toggle() }
+            }
+            .labelStyle(.iconOnly).help(showsInspector ? "Hide controls" : "Show controls")
+        }
+        .controlSize(.small)
+        .padding(.horizontal, 14).padding(.vertical, 9)
+        .glassEffect(.regular, in: .capsule)
     }
 
     private var inspector: some View {
@@ -61,14 +72,14 @@ struct StudioView: View {
             }
             let backdrop = SceneCatalog.backdrop(model.composition.backdrop.sceneID)
             Section(backdrop.name) {
-                ForEach(backdrop.options) { OptionControl(option: $0, values: $model.composition.backdrop.values) }
+                ForEach(backdrop.visibleOptions(model.composition.backdrop.values)) { OptionControl(option: $0, values: $model.composition.backdrop.values) }
             }
             Section("Clock") {
                 Toggle("Show clock", isOn: Binding(
                     get: { model.composition.clock != nil },
                     set: { model.composition.clock = $0 ? hiddenClock : nil }))
                 if let clock = model.composition.clock {
-                    ForEach(SceneCatalog.clock(clock.sceneID).options) { option in
+                    ForEach(SceneCatalog.clock(clock.sceneID).visibleOptions(clock.values)) { option in
                         OptionControl(option: option, values: Binding(
                             get: { model.composition.clock?.values ?? [:] },
                             set: { model.composition.clock?.values = $0; hiddenClock = model.composition.clock ?? hiddenClock }))
@@ -77,6 +88,7 @@ struct StudioView: View {
             }
         }
         .formStyle(.grouped)
+        .scrollContentBackground(.hidden)
     }
 
     /// Remembers the clock's look while it is switched off.

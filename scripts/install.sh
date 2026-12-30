@@ -25,6 +25,11 @@ staged="$HOME/Applications/.Atmos-installing.app"
 rm -rf "$staged"; ditto "$built" "$staged"
 rm -rf "$app"; mv "$staged" "$app"
 cleanup
+# Any other registered copy, such as one built in Xcode, could be launched instead of this one.
+pluginkit -m -A -D -v -i io.github.noahahoward.atmos.wallpaper | awk -F '\t' '{print $NF}' | while read -r other; do
+  [ "$other" = "$app/$appex" ] && continue
+  case "$other" in /*AtmosWallpaper.appex) echo "Unregistering $other"; pluginkit -r "$other" || true; "$lsregister" -u "${other%/Contents/Extensions/*}" || true ;; esac
+done
 "$lsregister" -f "$app"
 pluginkit -a "$app/$appex"
 # Replacing the app stops its extension. If Atmos is the current wallpaper, macOS leaves the last frame frozen

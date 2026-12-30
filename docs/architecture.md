@@ -22,6 +22,11 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   so adding a scene means adding one renderer and listing it in `SceneCatalog`.
 - **Backdrop and clock are drawn into one frame**, then sent as an IOSurface sample buffer. Snapshots macOS takes
   therefore include the clock.
+- **Glass is drawn by `GlassMaterial`, not by macOS.** The system effect needs an app window. Ours copies the finished
+  backdrop, then bends, blurs and lights it through any shape's outline. A clock face opts in by adding
+  `GlassMaterial.options` and drawing its `shapes` and `details` separately; small text stays flat so it is readable.
+  The editor is an ordinary window, so its panels use the real system glass.
+- **Options can depend on other options** (`shownWhen`), so controls that would do nothing stay hidden.
 - **Settings use a plain file**, because App Groups are a poor fit for ad hoc signing. A malformed file is kept
   aside, and a file from a newer version is never overwritten.
 - **Shaders compile from source at launch**, so building does not need Xcode's separate Metal toolchain.

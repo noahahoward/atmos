@@ -125,3 +125,15 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(!WindowCoverage.isCovered(display, by: [CGRect(x: 0, y: 25, width: 800, height: 475)]))
     }
 }
+
+@Suite struct ConditionalOptionTests {
+    let scene = SceneDescriptor(id: "s", name: "S", options: [
+        SceneOption("material", "Material", .choice([.init("solid", "Solid"), .init("glass", "Glass")]), default: .text("solid")),
+        SceneOption("frost", "Frost", .range(0...1), default: .number(0.3), shownWhen: .init("material", .text("glass"))),
+    ])
+    @Test func dependentOptionsAppearOnlyWhenTheyApply() {
+        #expect(scene.visibleOptions([:]).map(\.id) == ["material"])
+        #expect(scene.visibleOptions(["material": .text("glass")]).map(\.id) == ["material", "frost"])
+    }
+    @Test func hiddenOptionsStillResolve() { #expect(scene.resolve(["frost": .number(0.9)]).number("frost") == 0.9) }
+}
