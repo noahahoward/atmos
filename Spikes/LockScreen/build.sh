@@ -13,6 +13,8 @@ plist() { # path, bundle id, executable, package type
   plutil -insert CFBundlePackageType -string "$4" "$1"; plutil -insert CFBundleShortVersionString -string 0.1 "$1"
   plutil -insert CFBundleVersion -string 1 "$1"; plutil -insert LSMinimumSystemVersion -string 26.0 "$1"
   plutil -insert CFBundleInfoDictionaryVersion -string 6.0 "$1"
+  # LaunchServices needs the platform to record the embedded extension.
+  plutil -insert CFBundleSupportedPlatforms -json '["MacOSX"]' "$1"; plutil -insert DTPlatformName -string macosx "$1"
 }
 plist "$app/Contents/Info.plist" "$id" AtmosSpike APPL
 plutil -insert LSUIElement -bool true "$app/Contents/Info.plist"
@@ -21,7 +23,7 @@ plutil -insert EXAppExtensionAttributes -json '{"EXExtensionPointIdentifier":"co
 target=arm64-apple-macosx26.0
 swiftc -swift-version 5 -O -target $target App/main.swift -o "$app/Contents/MacOS/AtmosSpike" &
 swiftc -swift-version 5 -O -target $target -module-name AtmosSpikeExtension -import-objc-header Extension/Bridging.h \
-  Extension/*.swift -o "$appex/Contents/MacOS/AtmosSpikeExtension" & ext=$!
+  -application-extension -Xlinker -e -Xlinker _NSExtensionMain Extension/*.swift -o "$appex/Contents/MacOS/AtmosSpikeExtension" & ext=$!
 wait $ext; wait
 codesign -f -s "${SIGN_IDENTITY:--}" -o runtime --entitlements Extension/Sandbox.entitlements "$appex"
 codesign -f -s "${SIGN_IDENTITY:--}" -o runtime "$app"
