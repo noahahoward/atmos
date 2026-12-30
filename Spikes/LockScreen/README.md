@@ -8,7 +8,7 @@ Throwaway code. Atmos ships only as a GitHub download, never on the App Store, s
 
 | Route | Lock screen | Live rendering | Notes |
 |---|---|---|---|
-| `com.apple.wallpaper` extension (private WallpaperExtensionKit) | Yes, per Phosphene | Under test here | Also covers the desktop, Spaces and System Settings |
+| `com.apple.wallpaper` extension (private WallpaperExtensionKit) | **Yes, verified** | **Yes, verified** | Also covers the desktop, Spaces and System Settings |
 | Inject a video into Apple's Aerials folder | Reported by LivePaper | No, video only | Edits Apple's own files |
 | SkyLight space at level 400 | Reported on macOS 26.6.2 | Yes | Draws *above* the lock screen UI, so suits widgets, not a background |
 | Desktop-level `NSWindow` | No | Yes | Public API. Fallback if the extension breaks |
@@ -23,12 +23,25 @@ it, and so does Apple's own Aerials extension.
 - The private reply classes load, and the System Settings payload decodes with our tile intact.
 - The extension builds, sandboxed and ad hoc signed.
 
+- macOS launches the extension with an ad hoc signature and no private entitlement.
+- **Lock screen: works.** On the built-in display the scene stayed visible throughout a 54 s lock, confirmed by eye.
+  The extension logged 1,560 frames in 52 s while locked (30.0 fps), the same rate as unlocked.
+- macOS sends `mode=locked` and `mode=default` updates, so scenes can react to locking.
+- Restoring the saved wallpaper store and restarting WallpaperAgent brought the old wallpaper back exactly.
+
+## Build requirements found the hard way
+
+- Link with `-e _NSExtensionMain`. A plain `main` traps inside ExtensionFoundation at launch.
+- Registering the app did not register the embedded extension here. `pluginkit -a <appex>` did.
+- The extension's container is protected, so the app cannot assume it can read or delete it. Use the unified log.
+
 ## Not verified yet
 
-- That macOS launches this extension, with this signature.
-- That WallpaperAgent composites all three layer types, on the desktop and on the lock screen.
-- That frames keep advancing while locked. The extension logs frame counts with the lock state every 2 s.
-- Display sleep, multiple displays, long-run stability, energy use.
+- Display sleep and wake, multiple displays, Spaces, fast user switching, and the login window after a restart.
+- Long-run stability, and behaviour of a downloaded (quarantined or notarized) copy.
+- Energy use. The extension used about 5.5% CPU and 33 MB while drawing two full-size surfaces, because System
+  Settings kept a preview alive. WindowServer read 47% in one sample with no baseline taken, so that needs measuring.
+  The spike ignores `activity` and idle previews; the real app must slow down or stop for them.
 
 ## Running
 
