@@ -9,15 +9,14 @@ This is an early version with one scene (Ridgeline, mountains that follow the ti
 Requires macOS 26 or later, Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
 ```sh
-xcodegen generate
-xcodebuild -project Atmos.xcodeproj -scheme Atmos -configuration Release -derivedDataPath build build
+scripts/install.sh
 ```
 
-Move `build/Build/Products/Release/Atmos.app` to an Applications folder, open it, then choose **Atmos** in
-System Settings > Wallpaper. The wallpaper keeps running after you quit the app.
+This builds Atmos, installs it in `~/Applications` and registers its wallpaper with macOS. Then open Atmos and choose
+it in System Settings > Wallpaper. The wallpaper keeps running after you quit the app.
 
-`xcodebuild` also registers the copy in `build`. Before deleting that folder, run
-`pluginkit -r <path to AtmosWallpaper.appex>`, or macOS may keep trying to launch the deleted copy.
+Use the script rather than running a copy from a build folder. macOS remembers where the extension was launched from,
+and deleting that copy makes it switch to a default wallpaper.
 
 ```sh
 swift test --package-path Packages/AtmosKit                     # tests

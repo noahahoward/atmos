@@ -26,11 +26,12 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   aside, and a file from a newer version is never overwritten.
 - **Shaders compile from source at launch**, so building does not need Xcode's separate Metal toolchain.
 - **Playback rules are one pure value type**, `PlaybackState`: 30 fps normally, 10 in Low Power Mode or when hot,
-  15 for System Settings previews, and nothing while the display sleeps.
+  15 for System Settings previews, 1 while windows cover at least 90% of the desktop, and nothing while the display
+  sleeps. The extension checks window frames twice a second, because macOS does not report coverage. It cannot tell
+  that a window's contents are see-through, so the scene also slows behind a full-size translucent window.
 
 ## Known limitations
 
 - Sunrise and sunset are fixed at 06:00 and 19:00. Real times need the user's location.
-- The wallpaper keeps drawing when windows cover it.
 - The compiler gives two actor-isolation warnings for `AVSampleBufferDisplayLayer`, which is used off the main thread.
 - No HTML scenes, community scenes, or desktop-window fallback yet.

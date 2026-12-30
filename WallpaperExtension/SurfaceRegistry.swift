@@ -8,9 +8,12 @@ final class SurfaceRegistry {
 
     private final class Entry {
         let context: CAContext, surface: WallpaperSurface, displayUUID: String?
+        /// The display to check for covering windows; nil for previews.
+        let watchedDisplay: CGDirectDisplayID?
+        var isCovered = false
         var teardown: DispatchWorkItem?
-        init(context: CAContext, surface: WallpaperSurface, displayUUID: String?) {
-            self.context = context; self.surface = surface; self.displayUUID = displayUUID
+        init(context: CAContext, surface: WallpaperSurface, displayUUID: String?, watchedDisplay: CGDirectDisplayID?) {
+            self.context = context; self.surface = surface; self.displayUUID = displayUUID; self.watchedDisplay = watchedDisplay
         }
     }
 
@@ -20,6 +23,7 @@ final class SurfaceRegistry {
     private var entries: [UUID: Entry] = [:]
     /// Rides out the invalidate and re-acquire pair macOS sends when a display flickers.
     private static let teardownDelay = 10.0
+    private var coverageTimer: (any DispatchSourceTimer)?
 
     func start() {
         SettingsReader.shared.observe { [self] in queue.async { self.applySettings() } }
@@ -50,7 +54,9 @@ final class SurfaceRegistry {
                 Self.applyPower(to: surface)
                 context.layer = surface.root
                 CATransaction.flush()
-                entries[id] = Entry(context: context, surface: surface, displayUUID: uuid)
+                entries[id] = Entry(context: context, surface: surface, displayUUID: uuid,
+                                    watchedDisplay: destination.isPreview ? nil : destination.displayID)
+                updateCoverageTimer()
                 extensionLog("acquire \(id) created \(Int(destination.size.width))x\(Int(destination.size.height))@\(destination.scale) preview=\(destination.isPreview)")
                 reply(.success(context.contextId))
             } catch {
@@ -76,6 +82,7 @@ final class SurfaceRegistry {
             let work = DispatchWorkItem { [weak self] in
                 entry.surface.stop()
                 self?.entries[id] = nil
+                self?.updateCoverageTimer()
                 extensionLog("removed \(id)")
             }
             entry.teardown = work
@@ -87,6 +94,34 @@ final class SurfaceRegistry {
         queue.async { [self] in
             let entry = id.flatMap { entries[$0] } ?? (entries.count == 1 ? entries.values.first : nil)
             reply(entry?.surface.currentFrame())
+        }
+    }
+
+    /// macOS does not report when windows hide the wallpaper, so look twice a second while one is showing.
+    private func updateCoverageTimer() {
+        guard entries.values.contains(where: { $0.watchedDisplay != nil }) else {
+            coverageTimer?.cancel()
+            coverageTimer = nil
+            return
+        }
+        guard coverageTimer == nil else { return }
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        timer.schedule(deadline: .now() + 0.5, repeating: 0.5, leeway: .milliseconds(100))
+        timer.setEventHandler { [weak self] in self?.checkCoverage() }
+        coverageTimer = timer
+        timer.resume()
+    }
+
+    private func checkCoverage() {
+        let watched = entries.values.filter { entry in entry.watchedDisplay.map { CGDisplayIsAsleep($0) == 0 } ?? false }
+        guard !watched.isEmpty else { return }
+        let windows = WindowCoverage.windowFrames()
+        for entry in watched {
+            let isCovered = WindowCoverage.isCovered(CGDisplayBounds(entry.watchedDisplay!), by: windows)
+            guard isCovered != entry.isCovered else { continue }
+            entry.isCovered = isCovered
+            entry.surface.setPlayback { $0.isCovered = isCovered }
+            extensionLog("desktop covered=\(isCovered) rate=\(entry.surface.status.frameRate) frames=\(entry.surface.status.frames)")
         }
     }
 

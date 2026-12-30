@@ -77,6 +77,12 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(rate { $0.isDisplayAsleep = true } == 0)
         #expect(rate(preview: true) { $0.mode = .idle } == 0)
     }
+    @Test func coveredDesktopTicksOncePerSecond() {
+        #expect(rate { $0.isCovered = true } == 1)
+        #expect(rate { $0.isCovered = true; $0.mode = .locked } == 30)
+        #expect(rate { $0.isCovered = true; $0.mode = .idle } == 30)
+        #expect(rate { $0.isCovered = true; $0.isActive = false } == 0)
+    }
     @Test func constrainedPowerSlowsDown() {
         #expect(rate { $0.isLowPower = true } == 10)
         #expect(rate { $0.isHot = true } == 10)
@@ -91,5 +97,31 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(!DaylightClock(hour: 19).isDay)
         #expect(DaylightClock(hour: 0.5).arc == 0.5)
         #expect(DaylightClock(hour: -1).hour == 23)
+    }
+}
+
+@Suite struct WindowCoverageTests {
+    let display = CGRect(x: 0, y: 0, width: 1000, height: 500)
+
+    @Test func emptyDesktopIsFullyVisible() { #expect(WindowCoverage.visibleFraction(of: display, behind: []) == 1) }
+    @Test func overlapsCountOnce() {
+        let windows = [CGRect(x: 0, y: 0, width: 500, height: 500), CGRect(x: 250, y: 0, width: 500, height: 500)]
+        #expect(abs(WindowCoverage.visibleFraction(of: display, behind: windows) - 0.25) < 1e-9)
+    }
+    @Test func stackedAndNestedWindows() {
+        let windows = [CGRect(x: 0, y: 0, width: 1000, height: 200), CGRect(x: 100, y: 50, width: 10, height: 10), CGRect(x: 0, y: 300, width: 1000, height: 200)]
+        #expect(abs(WindowCoverage.visibleFraction(of: display, behind: windows) - 0.2) < 1e-9)
+    }
+    @Test func windowsOnOtherDisplaysDoNotCount() {
+        #expect(WindowCoverage.visibleFraction(of: display, behind: [CGRect(x: 1000, y: 0, width: 1000, height: 500)]) == 1)
+    }
+    @Test func worksForDisplaysAtNegativeOrigins() {
+        let left = CGRect(x: -1000, y: -200, width: 1000, height: 500)
+        #expect(WindowCoverage.isCovered(left, by: [left]))
+        #expect(!WindowCoverage.isCovered(left, by: [display]))
+    }
+    @Test func maximizedWindowBelowTheMenuBarCovers() {
+        #expect(WindowCoverage.isCovered(display, by: [CGRect(x: 0, y: 25, width: 1000, height: 475)]))
+        #expect(!WindowCoverage.isCovered(display, by: [CGRect(x: 0, y: 25, width: 800, height: 475)]))
     }
 }

@@ -19,6 +19,8 @@ public struct PlaybackState: Sendable, Hashable {
     public var mode = PresentationMode.desktop
     public var isActive = true
     public var isDisplayAsleep = false
+    /// Windows hide the desktop. Has no effect on the lock screen or screen saver.
+    public var isCovered = false
     public var isLowPower = false
     public var isHot = false
 
@@ -29,6 +31,8 @@ public struct PlaybackState: Sendable, Hashable {
         if isDisplayAsleep || !isActive { return 0 }
         // An idle preview is hidden. An idle wallpaper is the screen saver, which is visible.
         if isPreview { return mode == .idle ? 0 : 15 }
+        // Tick slowly rather than stop, so the clock is already right when the desktop reappears.
+        if isCovered && mode == .desktop { return 1 }
         return isLowPower || isHot ? 10 : 30
     }
 }
