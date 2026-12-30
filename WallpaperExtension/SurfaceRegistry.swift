@@ -137,10 +137,10 @@ final class SurfaceRegistry {
             entry.surface.setPlayback { $0.mayShowPrivateDetails = isUnlocked }
             extensionLog("screen unlocked=\(isUnlocked)")
         }
-        if isUnlocked, menuBarText != .automatic { for entry in watched { followMenuBar(entry) } }
         let windows = WindowCoverage.windowFrames()
         for entry in watched {
             let isCovered = WindowCoverage.isCovered(CGDisplayBounds(entry.watchedDisplay!), by: windows)
+            defer { if isUnlocked, menuBarText != .automatic { followMenuBar(entry) } }
             guard isCovered != entry.isCovered else { continue }
             entry.isCovered = isCovered
             entry.surface.setPlayback { $0.isCovered = isCovered }
@@ -148,13 +148,16 @@ final class SurfaceRegistry {
         }
     }
 
+    /// The strip is tinted only while windows fill the display or something hides it. An empty desktop is left as it is.
     private func followMenuBar(_ entry: Entry) {
-        let height = WindowCoverage.menuBarHeight(on: CGDisplayBounds(entry.watchedDisplay!))
-        entry.checksWithoutMenuBar = height == nil ? entry.checksWithoutMenuBar + 1 : 0
-        guard height != entry.menuBarHeight, height != nil || entry.checksWithoutMenuBar >= 6 else { return }
+        let bar = WindowCoverage.menuBar(on: CGDisplayBounds(entry.watchedDisplay!))
+        entry.checksWithoutMenuBar = bar == nil ? entry.checksWithoutMenuBar + 1 : 0
+        guard bar != nil || entry.checksWithoutMenuBar >= 6 else { return }
+        let height = bar.map { entry.isCovered || $0.isBacked ? $0.height : 0 } ?? 0
+        guard height != entry.menuBarHeight else { return }
         entry.menuBarHeight = height
-        entry.surface.setMenuBarHeight(height ?? 0)
-        extensionLog("menu bar height=\(height ?? 0)")
+        entry.surface.setMenuBarHeight(height)
+        extensionLog("menu bar tint height=\(height)")
     }
 
     private func applySettings() {

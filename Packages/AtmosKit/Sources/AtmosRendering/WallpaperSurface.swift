@@ -104,12 +104,13 @@ public final class WallpaperSurface: @unchecked Sendable {
         }
     }
 
-    /// In points; 0 when the display shows no menu bar.
+    /// How much of the top to tint, in points; 0 for none.
     public func setMenuBarHeight(_ height: CGFloat) {
         queue.async { [self] in
             guard height != menuBarHeight else { return }
             menuBarHeight = height
-            redrawIfStopped()
+            // At once even when hardly drawing, since macOS takes a moment to follow.
+            if isBarelyDrawing { do { try draw(elapsed: 0) } catch { report(error) } }
         }
     }
 

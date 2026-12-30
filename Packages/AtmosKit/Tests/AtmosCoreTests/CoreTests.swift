@@ -193,6 +193,16 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(WindowCoverage.menuBarHeight(on: left, in: windows) == 24)
         #expect(WindowCoverage.menuBarHeight(on: display, in: [menu]) == nil)
     }
+    @Test func knowsWhatLiesBehindTheMenuBar() {
+        let bar = (24, CGRect(x: 0, y: 0, width: 1000, height: 39)), strip = CGRect(x: 0, y: 0, width: 1000, height: 56)
+        func isBacked(_ windows: (Int, CGRect)...) -> Bool? { WindowCoverage.menuBar(on: display, in: [bar] + windows)?.isBacked }
+        #expect(isBacked() == false)
+        #expect(isBacked((3, strip)) == true)
+        #expect(isBacked((0, CGRect(x: 0, y: 39, width: 1000, height: 461))) == false)  // Maximized below the bar.
+        #expect(isBacked((3, CGRect(x: 0, y: 0, width: 300, height: 56))) == false)
+        #expect(isBacked((20, display), (25, strip), (-1, display)) == false)  // The Dock, menus and the desktop.
+        #expect(WindowCoverage.menuBar(on: display, in: [(3, strip)]) == nil)
+    }
     @Test func maximizedWindowBelowTheMenuBarCovers() {
         #expect(WindowCoverage.isCovered(display, by: [CGRect(x: 0, y: 25, width: 1000, height: 475)]))
         #expect(!WindowCoverage.isCovered(display, by: [CGRect(x: 0, y: 25, width: 800, height: 475)]))

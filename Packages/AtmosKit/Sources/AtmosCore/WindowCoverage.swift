@@ -39,14 +39,29 @@ public enum WindowCoverage {
         }
     }
 
-    /// Height of the menu bar on a display, or nil when it shows none.
-    public static func menuBarHeight(on display: CGRect) -> CGFloat? {
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-        return menuBarHeight(on: display, in: list.compactMap { window in
-            guard window[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.mainMenuWindow)),
-                  let bounds = window[kCGWindowBounds as String] as? NSDictionary else { return nil }
-            return CGRect(dictionaryRepresentation: bounds)
+    /// The menu bar of one display.
+    public struct MenuBar: Hashable, Sendable {
+        public var height: CGFloat
+        /// Whether another app's window lies between the menu bar and the wallpaper, hiding the strip behind the text.
+        public var isBacked: Bool
+    }
+
+    /// nil when the display shows no menu bar.
+    public static func menuBar(on display: CGRect) -> MenuBar? {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        return menuBar(on: display, in: list.compactMap { window in
+            guard let layer = window[kCGWindowLayer as String] as? Int, (window[kCGWindowAlpha as String] as? Double ?? 1) >= 0.9,
+                  let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) }) else { return nil }
+            return (layer, bounds)
         })
+    }
+
+    static func menuBar(on display: CGRect, in windows: [(layer: Int, frame: CGRect)]) -> MenuBar? {
+        let level = Int(CGWindowLevelForKey(.mainMenuWindow)), dock = Int(CGWindowLevelForKey(.dockWindow))
+        guard let height = menuBarHeight(on: display, in: windows.filter { $0.layer == level }.map(\.frame)) else { return nil }
+        let strip = CGRect(x: display.minX, y: display.minY, width: display.width, height: height)
+        // The Dock and what lies above it can span the display while drawing nothing.
+        return MenuBar(height: height, isBacked: isCovered(strip, by: windows.filter { (0..<dock).contains($0.layer) }.map(\.frame)))
     }
 
     /// The menu bar is as wide as its display and touches its top. Its level is shared with small windows, such as menus.
