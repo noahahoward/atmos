@@ -180,7 +180,7 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
 
     @Test func namesNeverReachTheLockScreenOrSnapshots() async throws {
         // Two surfaces that differ only in the event's name. Both share the desktop's look with the lock screen.
-        func calendar(_ title: String) throws -> WallpaperSurface {
+        func calendar(_ title: String, isUnlocked: Bool = true) throws -> WallpaperSurface {
             let surface = try surface()
             surface.setDateSource { noon }
             surface.setReadings { _ in
@@ -188,6 +188,7 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
             }
             let widget = WidgetSettings(layer: LayerSettings(sceneID: "calendar", values: ["scale": .number(2)]), x: 0.5, y: 0.5)
             surface.setLook(Look(Composition(backdrop: Self.still, clock: nil, widgets: [widget])))
+            if isUnlocked { surface.setPlayback { $0.mayShowPrivateDetails = true } }
             return surface
         }
         func bytes(_ frame: CVPixelBuffer?) throws -> Data {
@@ -204,6 +205,8 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         try await Task.sleep(for: .milliseconds(100))
         #expect(try bytes(first.currentFrame()) != bytes(second.currentFrame()))
         for surface in [first, second] { surface.setPlayback { $0.mode = .locked } }
+        // At once, while the last unlocked frame may still be the newest one.
+        #expect(try bytes(first.snapshot()) == bytes(second.snapshot()))
         try await Task.sleep(for: .milliseconds(100))
         #expect(try bytes(first.currentFrame()) == bytes(second.currentFrame()))
         // Covered by windows, the desktop barely draws, yet locking must still hide names at once.
@@ -212,6 +215,15 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         for surface in [first, second] { surface.setPlayback { $0.isActive = false; $0.mode = .locked } }
         #expect(try bytes(first.currentFrame()) == bytes(second.currentFrame()))
         first.stop(); second.stop()
+
+        // New surfaces, and modes this version does not know, hide names.
+        let third = try calendar("Oncology", isUnlocked: false), fourth = try calendar("Lunch", isUnlocked: false)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try bytes(third.currentFrame()) == bytes(fourth.currentFrame()))
+        for surface in [third, fourth] { surface.setPlayback { $0.mayShowPrivateDetails = true; $0.mode = .unknown } }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try bytes(third.currentFrame()) == bytes(fourth.currentFrame()))
+        third.stop(); fourth.stop()
     }
 
     @Test func qualityLimitsRateAndSize() async throws {
@@ -413,6 +425,7 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         let still = LayerSettings(sceneID: "ridgeline", values: ["time": .text("day")])
         let renderer = try FrameRenderer(composition: Composition(backdrop: still, clock: nil, widgets: widgets))
         renderer.readings = { _ in readings }
+        renderer.isLocked = false
         return renderer
     }
     private func draw(_ renderer: FrameRenderer, date: Date = noon) throws -> Data {
@@ -486,6 +499,13 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         running.prepareFaces(for: noon.addingTimeInterval(1), width: 960, height: 600)
         running.isLocked = true
         #expect(try draw(running) == look(second, locked: true))
+    }
+
+    @Test func savedImagesNeverReadTheCalendar() throws {
+        // Even with names allowed on the lock screen, a still shows an empty calendar.
+        let look = Composition(backdrop: LayerSettings(sceneID: "ridgeline", values: ["time": .text("day")]), clock: nil, widgets: [widget("calendar", ["lockNames": .bool(true)])])
+        let still = try FrameRenderer.image(of: look, width: 960, height: 600, date: noon).dataProvider!.data! as Data
+        #expect(try still == draw(renderer(look.widgets, readings: SystemReadings(calendar: .events([])))))
     }
 
     @Test func calendarExplainsWhatIsMissing() throws {

@@ -32,8 +32,8 @@ public final class FrameRenderer {
     public var clockRedrawCount: Int { clock.redrawCount }
     /// Where widgets get facts about this Mac.
     var readings: @Sendable (SystemReadings.Needs) -> SystemReadings = { SystemReadings.latest($0) }
-    /// Hides what only the user should see.
-    public var isLocked = false
+    /// Hides what only the user should see. On until the caller knows that nobody else can look.
+    public var isLocked = true
     private var currentReadings: SystemReadings {
         let places = composition.widgets.compactMap { widget -> Place? in
             guard case .text(let text) = widget.layer.values["place"] else { return nil }
@@ -165,10 +165,18 @@ public final class FrameRenderer {
         return pixels
     }
 
-    /// A still image, for thumbnails and tests.
+    /// A still image, for thumbnails and tests. May be saved, so it never contains calendar events.
     public static func image(of composition: Composition, width: Int, height: Int, date: Date, motion: Double = 0) throws -> CGImage {
         let pixels = try makeBuffer(from: makePool(width: width, height: height))
-        try FrameRenderer(composition: composition).render(into: pixels, date: date, motion: motion)
+        let renderer = try FrameRenderer(composition: composition), readings = renderer.readings
+        renderer.readings = { needs in
+            var needs = needs
+            needs.calendar = false
+            var result = readings(needs)
+            result.calendar = .events([])
+            return result
+        }
+        try renderer.render(into: pixels, date: date, motion: motion)
         CVPixelBufferLockBaseAddress(pixels, .readOnly)
         defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
         let info = CGImageAlphaInfo.noneSkipFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue

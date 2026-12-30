@@ -139,7 +139,19 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(rate { $0.isHot = true } == 30)
         #expect(rate { $0.isHot = true; $0.frameRateLimit = 24 } == 24)
     }
-    @Test func unknownSystemModesActLikeTheDesktop() { #expect(PresentationMode(systemName: "future") == .desktop) }
+    @Test func unknownSystemModesLookLikeTheDesktop() {
+        #expect(PresentationMode(systemName: "default") == .desktop)
+        #expect(PresentationMode(systemName: "future") == .unknown)
+        #expect(rate { $0.mode = .unknown; $0.isCovered = true } == 1)
+    }
+    @Test func privateDetailsNeedAnUnlockedDesktop() {
+        var state = PlaybackState()
+        #expect(state.hidesPrivateDetails)
+        state.mayShowPrivateDetails = true
+        #expect(!state.hidesPrivateDetails)
+        for mode in [PresentationMode.locked, .idle, .unknown] { state.mode = mode; #expect(state.hidesPrivateDetails) }
+        #expect({ var preview = PlaybackState(isPreview: true); preview.mayShowPrivateDetails = true; return preview.hidesPrivateDetails }())
+    }
 }
 
 @Suite struct DaylightTests {

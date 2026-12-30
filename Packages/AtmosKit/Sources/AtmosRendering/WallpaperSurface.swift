@@ -30,6 +30,8 @@ public final class WallpaperSurface: @unchecked Sendable {
     private var trailingInset: CGFloat = 0
     private var preparedSecond = 0.0
     private var lastPixels: CVPixelBuffer?
+    /// Whether `lastPixels` was drawn while private details could show, in either look.
+    private var lastIsPrivate = false
     private var frames = 0
     /// Frames are numbered so that one finishing late never replaces a newer one.
     private var started = 0, shown = 0
@@ -98,7 +100,7 @@ public final class WallpaperSurface: @unchecked Sendable {
             let before = state
             change(&state)
             updateDriver()
-            guard state.showsLockLook != before.showsLockLook, isBarelyDrawing else { return }
+            guard state.showsLockLook != before.showsLockLook || state.hidesPrivateDetails != before.hidesPrivateDetails, isBarelyDrawing else { return }
             // Too slow to fade, so switch at once. Otherwise the wrong look would linger.
             lockAmount = state.showsLockLook ? 1 : 0
             do { try draw(elapsed: 0) } catch { report(error) }
@@ -159,10 +161,10 @@ public final class WallpaperSurface: @unchecked Sendable {
     /// A frame macOS may keep and show anywhere, even while locked, so it never holds private details.
     public func snapshot() -> CVPixelBuffer? {
         queue.sync {
-            let main = lockAmount > 0 ? lock ?? desktop : desktop
-            guard main.showsPrivateDetails, !main.isLocked else { return lastPixels }
+            guard lastIsPrivate else { return lastPixels }
+            let main = lockAmount > 0 ? lock ?? desktop : desktop, wasLocked = main.isLocked
             main.isLocked = true
-            defer { main.isLocked = false }
+            defer { main.isLocked = wasLocked }
             do {
                 let pixels = try FrameRenderer.makeBuffer(from: pool)
                 try main.render(into: pixels, date: dateSource(), motion: motion)
@@ -250,7 +252,8 @@ public final class WallpaperSurface: @unchecked Sendable {
         lockAmount = state.showsLockLook ? min(lockAmount + step, 1) : max(lockAmount - step, 0)
 
         // Both looks, since both show while one fades into the other.
-        for renderer in [desktop, lock] { renderer?.isLocked = state.showsLockLook }
+        for renderer in [desktop, lock] { renderer?.isLocked = state.hidesPrivateDetails }
+        let isPrivate = !state.hidesPrivateDetails && [desktop, lock].contains { $0?.showsPrivateDetails == true }
         let date = dateSource(), pixels = try FrameRenderer.makeBuffer(from: pool)
         let main = lockAmount > 0 ? lock ?? desktop : desktop
         var overlay: (pixels: CVPixelBuffer, opacity: Float)?
@@ -263,7 +266,7 @@ public final class WallpaperSurface: @unchecked Sendable {
         let number = started, begun = DispatchTime.now().uptimeNanoseconds
         if waiting {
             try main.render(into: pixels, date: date, motion: motion, overlay: overlay)
-            try show(pixels, number: number, begun: begun)
+            try show(pixels, number: number, begun: begun, isPrivate: isPrivate)
         } else {
             nonisolated(unsafe) let finished = pixels
             try main.render(into: pixels, date: date, motion: motion, overlay: overlay) { [weak self, queue] error in
@@ -272,7 +275,7 @@ public final class WallpaperSurface: @unchecked Sendable {
                     self.inFlight -= 1
                     do {
                         if let error { throw error }
-                        try self.show(finished, number: number, begun: begun)
+                        try self.show(finished, number: number, begun: begun, isPrivate: isPrivate)
                     } catch { self.report(error) }
                 }
             }
@@ -286,7 +289,7 @@ public final class WallpaperSurface: @unchecked Sendable {
         }
     }
 
-    private func show(_ pixels: CVPixelBuffer, number: Int, begun: UInt64) throws {
+    private func show(_ pixels: CVPixelBuffer, number: Int, begun: UInt64, isPrivate: Bool) throws {
         guard number > shown else { return }
         let sample = try Self.sample(pixels)
         let output = video.sampleBufferRenderer
@@ -295,6 +298,7 @@ public final class WallpaperSurface: @unchecked Sendable {
         CATransaction.flush()
         shown = number
         lastPixels = pixels
+        lastIsPrivate = isPrivate
         frames += 1
         lastError = nil
 

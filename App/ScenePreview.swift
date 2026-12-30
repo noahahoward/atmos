@@ -41,7 +41,7 @@ struct ScenePreview: NSViewRepresentable {
             surface?.setLook(look)
             surface?.setQuality(quality)
             surface?.setClockTrailingInset(trailingInset)
-            surface?.setPlayback { $0.mode = isLocked ? .locked : .desktop }
+            surface?.setPlayback { $0.mode = isLocked ? .locked : .desktop; $0.mayShowPrivateDetails = true }
             surface?.setDateSource {
                 guard let hour else { return Date() }
                 return Calendar.current.startOfDay(for: Date()).addingTimeInterval(hour * 3600)

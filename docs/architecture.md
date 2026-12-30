@@ -53,7 +53,8 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   30 minutes, retries sooner after a failure, and drops weather older than three hours rather than show it as current.
 - **Private details follow the lock, not the look.** The renderer is told when the screen is locked or showing the screen
   saver, and the Calendar widget then draws "Busy" even if the lock screen shares the desktop's look. Snapshots handed to
-  macOS are always drawn that way, since macOS decides where they appear. Events are never logged or saved.
+  macOS are always drawn that way, since macOS decides where they appear, and saved stills never read the calendar at all.
+  Names show only when both the mode macOS reports and the login session say the screen is unlocked; anything unknown hides them.
 - **Settings only ever gain optional keys**, so files from older versions keep loading.
 
 ## Known limitations

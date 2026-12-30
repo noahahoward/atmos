@@ -20,8 +20,8 @@ public struct SystemReadings: Hashable, Sendable {
     public var weather: [Place: Weather]
     /// nil until it has been read.
     public var calendar: CalendarReading?
-    /// Whether anyone could be looking: the screen is locked or showing the screen saver.
-    public var isLocked = false
+    /// Whether anyone could be looking, such as while locked. Hidden unless known otherwise.
+    public var isLocked = true
 
     public init(battery: Battery? = nil, weather: [Place: Weather] = [:], calendar: CalendarReading? = nil) {
         self.battery = battery; self.weather = weather; self.calendar = calendar

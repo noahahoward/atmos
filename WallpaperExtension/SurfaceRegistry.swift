@@ -11,6 +11,7 @@ final class SurfaceRegistry {
         /// The display to check for covering windows; nil for previews.
         let watchedDisplay: CGDirectDisplayID?
         var isCovered = false
+        var isUnlocked: Bool?
         var teardown: DispatchWorkItem?
         init(context: CAContext, surface: WallpaperSurface, displayUUID: String?, watchedDisplay: CGDirectDisplayID?) {
             self.context = context; self.surface = surface; self.displayUUID = displayUUID; self.watchedDisplay = watchedDisplay
@@ -42,7 +43,8 @@ final class SurfaceRegistry {
                 entry.teardown?.cancel()
                 entry.teardown = nil
                 entry.surface.resize(to: destination.size, scale: destination.scale)
-                entry.surface.setPlayback { $0.isActive = true }
+                let isUnlocked = Self.isScreenUnlocked()
+                entry.surface.setPlayback { $0.isActive = true; $0.mayShowPrivateDetails = isUnlocked }
                 extensionLog("acquire \(id) reused")
                 return reply(.success(entry.context.contextId))
             }
@@ -55,6 +57,8 @@ final class SurfaceRegistry {
                     size: destination.size, scale: destination.scale, displayID: destination.displayID,
                     state: PlaybackState(isPreview: destination.isPreview))
                 Self.applyPower(to: surface)
+                let isUnlocked = Self.isScreenUnlocked()
+                surface.setPlayback { $0.mayShowPrivateDetails = isUnlocked }
                 context.layer = surface.root
                 CATransaction.flush()
                 entries[id] = Entry(context: context, surface: surface, displayUUID: uuid,
@@ -73,9 +77,11 @@ final class SurfaceRegistry {
         queue.async { [self] in
             guard let surface = entries[id]?.surface else { return extensionLog("update for unknown wallpaper \(id.uuidString.prefix(8))") }
             let pace = surface.takePace()
-            surface.setPlayback { $0.mode = mode; $0.isActive = isActive }
+            let isUnlocked = Self.isScreenUnlocked()
+            entries[id]?.isUnlocked = isUnlocked
+            surface.setPlayback { $0.mode = mode; $0.isActive = isActive; $0.mayShowPrivateDetails = isUnlocked }
             let status = surface.status
-            extensionLog("update \(id.uuidString.prefix(8)) mode=\(mode) active=\(isActive) rate=\(status.frameRate) synced=\(status.isSynced) size=\(status.width)x\(status.height) before: \(pace.summary)")
+            extensionLog("update \(id.uuidString.prefix(8)) mode=\(mode) unlocked=\(isUnlocked) active=\(isActive) rate=\(status.frameRate) synced=\(status.isSynced) size=\(status.width)x\(status.height) before: \(pace.summary)")
         }
     }
 
@@ -119,6 +125,12 @@ final class SurfaceRegistry {
     private func checkCoverage() {
         let watched = entries.values.filter { entry in entry.watchedDisplay.map { CGDisplayIsAsleep($0) == 0 } ?? false }
         guard !watched.isEmpty else { return }
+        let isUnlocked = Self.isScreenUnlocked()
+        for entry in watched where entry.isUnlocked != isUnlocked {
+            entry.isUnlocked = isUnlocked
+            entry.surface.setPlayback { $0.mayShowPrivateDetails = isUnlocked }
+            extensionLog("screen unlocked=\(isUnlocked)")
+        }
         let windows = WindowCoverage.windowFrames()
         for entry in watched {
             let isCovered = WindowCoverage.isCovered(CGDisplayBounds(entry.watchedDisplay!), by: windows)
@@ -136,6 +148,12 @@ final class SurfaceRegistry {
             entry.surface.setQuality(settings.quality)
         }
         extensionLog("settings applied to \(entries.count) surface(s)")
+    }
+
+    /// Asked separately from the mode macOS reports, so that private details need both to agree. False when unknown.
+    private static func isScreenUnlocked() -> Bool {
+        guard let session = CGSessionCopyCurrentDictionary() as? [String: Any], session[kCGSessionOnConsoleKey as String] as? Bool == true else { return false }
+        return session["CGSSessionScreenIsLocked"] as? Bool != true
     }
 
     private static func applyPower(to surface: WallpaperSurface) {

@@ -1,13 +1,14 @@
 import Foundation
 
 public enum PresentationMode: Sendable, Hashable {
-    case desktop, locked, idle
-    /// Maps the case names macOS sends. Unknown names behave like the desktop.
+    case desktop, locked, idle, unknown
+    /// Maps the case names macOS sends. Unknown names look like the desktop but never show private details.
     public init(systemName: String) {
         switch systemName {
         case "locked": self = .locked
         case "idle": self = .idle
-        default: self = .desktop
+        case "default", "desktop": self = .desktop
+        default: self = .unknown
         }
     }
 }
@@ -29,7 +30,11 @@ public struct PlaybackState: Sendable, Hashable {
 
     public init(isPreview: Bool = false) { self.isPreview = isPreview }
 
-    public var showsLockLook: Bool { mode != .desktop }
+    /// Set only once the screen is known to be unlocked.
+    public var mayShowPrivateDetails = false
+
+    public var showsLockLook: Bool { mode == .locked || mode == .idle }
+    public var hidesPrivateDetails: Bool { !mayShowPrivateDetails || isPreview || mode != .desktop }
 
     /// Frames per second; 0 means hold the last frame.
     public var frameRate: Int {
@@ -37,7 +42,7 @@ public struct PlaybackState: Sendable, Hashable {
         // An idle preview is hidden. An idle wallpaper is the screen saver, which is visible.
         if isPreview { return mode == .idle ? 0 : 15 }
         // Tick slowly rather than stop, so the clock is already right when the desktop reappears.
-        if isCovered && mode == .desktop { return 1 }
+        if isCovered && !showsLockLook { return 1 }
         let wanted = min(frameRateLimit ?? displayRate, displayRate)
         return isLowPower || isHot ? min(wanted, 30) : wanted
     }
