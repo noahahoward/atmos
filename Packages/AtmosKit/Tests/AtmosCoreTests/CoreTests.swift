@@ -137,3 +137,18 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
     }
     @Test func hiddenOptionsStillResolve() { #expect(scene.resolve(["frost": .number(0.9)]).number("frost") == 0.9) }
 }
+
+@Suite struct WallpaperLivenessTests {
+    private let liveness = WallpaperLiveness(name: "io.github.noahahoward.atmos.tests.\(UUID().uuidString)")
+
+    @Test func silenceMeansNotDrawing() async { #expect(await !liveness.isDrawing(within: .milliseconds(300))) }
+    @Test func drawingExtensionAnswersEveryTime() async {
+        liveness.answerQuestions(on: .global()) { true }
+        #expect(await liveness.isDrawing())
+        #expect(await liveness.isDrawing())
+    }
+    @Test func runningButNotDrawingStaysSilent() async {
+        liveness.answerQuestions(on: .global()) { false }
+        #expect(await !liveness.isDrawing(within: .milliseconds(300)))
+    }
+}

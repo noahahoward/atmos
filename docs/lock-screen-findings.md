@@ -35,6 +35,16 @@ it, and so does Apple's own Aerials extension.
 - Registering the app did not register the embedded extension here. `pluginkit -a <appex>` did.
 - The extension's container is protected, so the app cannot assume it can read or delete it. Use the unified log.
 
+## macOS ends the extension when it re-registers the app
+
+This happens on install and on the first launch after an update. `pkd` asks `launchd` to remove every instance of the
+extension, and WallpaperAgent does not acquire the wallpaper again: later updates fail with NSCocoaErrorDomain 4099.
+The desktop keeps the last frame, so nothing looks wrong until the lock screen turns black. Opening Wallpaper settings
+restarts the extension but only for its preview. Restarting WallpaperAgent brings the wallpaper back.
+
+`scripts/install.sh` does that after installing. The app also checks when it opens or comes to the front
+(`WallpaperLiveness`), and restarts WallpaperAgent if nothing is drawing. Nothing repairs it while the app is closed.
+
 ## Not verified yet
 
 - Display sleep and wake, multiple displays, Spaces, fast user switching, and the login window after a restart.

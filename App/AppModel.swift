@@ -24,7 +24,10 @@ final class AppModel {
         refresh()
         for name in [NSApplication.didChangeScreenParametersNotification, NSApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.refresh() }
+                MainActor.assumeIsolated {
+                    self?.refresh()
+                    Task { await self?.reviveWallpaper() }
+                }
             }
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -32,6 +35,7 @@ final class AppModel {
         }
         Task {
             do { try await ExtensionRegistrar.ensureRegistered() } catch { problem = "macOS did not accept the Atmos wallpaper: \(error.localizedDescription)" }
+            await reviveWallpaper()
         }
     }
 
@@ -54,6 +58,22 @@ final class AppModel {
 
     func openWallpaperSettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!)
+    }
+
+    /// When the wallpaper was last revived, so that a failing one is not restarted over and over.
+    private var lastRevival: ContinuousClock.Instant?
+    private var isReviving = false
+
+    private func reviveWallpaper() async {
+        guard !isReviving, lastRevival.map({ ContinuousClock.now - $0 > .seconds(60) }) ?? true else { return }
+        isReviving = true
+        defer { isReviving = false }
+        guard await ExtensionRegistrar.reviveIfNeeded() else { return }
+        lastRevival = .now
+        try? await Task.sleep(for: .seconds(6))
+        if await !WallpaperLiveness.standard.isDrawing() {
+            problem = "The wallpaper stopped and couldn't be restarted. Choose Atmos again in Wallpaper settings."
+        }
     }
 
     private func refresh() {

@@ -26,6 +26,7 @@ final class SurfaceRegistry {
     private var coverageTimer: (any DispatchSourceTimer)?
 
     func start() {
+        WallpaperLiveness.standard.answerQuestions(on: queue) { [self] in entries.values.contains { $0.watchedDisplay != nil } }
         SettingsReader.shared.observe { [self] in queue.async { self.applySettings() } }
         for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [self] _ in
@@ -68,7 +69,7 @@ final class SurfaceRegistry {
 
     func update(_ id: UUID, mode: PresentationMode, isActive: Bool) {
         queue.async { [self] in
-            guard let surface = entries[id]?.surface else { return }
+            guard let surface = entries[id]?.surface else { return extensionLog("update for unknown wallpaper \(id.uuidString.prefix(8))") }
             surface.setPlayback { $0.mode = mode; $0.isActive = isActive }
             let status = surface.status
             extensionLog("update \(id.uuidString.prefix(8)) mode=\(mode) active=\(isActive) rate=\(status.frameRate) frames=\(status.frames)")

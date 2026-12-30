@@ -1,4 +1,5 @@
-import Foundation
+import AppKit
+import AtmosCore
 
 /// Makes sure macOS knows about the wallpaper extension inside this copy of the app.
 enum ExtensionRegistrar {
@@ -15,6 +16,14 @@ enum ExtensionRegistrar {
         guard try await pluginkit("-m", "-v", "-i", extensionID).contains(url.path) else {
             throw Failure(errorDescription: "move Atmos to the Applications folder and open it again.")
         }
+    }
+
+    /// Brings the wallpaper back if macOS ended its extension. Returns whether it had to.
+    static func reviveIfNeeded() async -> Bool {
+        guard isSelectedAsWallpaper(), await !WallpaperLiveness.standard.isDrawing() else { return false }
+        // macOS only asks for a new wallpaper after its own wallpaper process restarts, which launchd does at once.
+        NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.wallpaper.agent").forEach { $0.forceTerminate() }
+        return true
     }
 
     /// Reads, and never writes, the record macOS keeps of the chosen wallpaper.
