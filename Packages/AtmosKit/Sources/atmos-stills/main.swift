@@ -53,12 +53,16 @@ if CommandLine.arguments.dropFirst(2).first == "scenes" {
     exit(0)
 }
 if CommandLine.arguments.dropFirst(2).first == "widgets" {
+    // Live weather for a sample city.
+    let city = Place(name: "Paris", latitude: 48.85, longitude: 2.35)!
+    _ = WeatherStore.shared.latest(for: city)
+    Thread.sleep(forTimeInterval: 4)
     let looks: [(String, [String: OptionValue])] = [
         ("glass", [:]), ("solid", ["material": .text("solid")]), ("dark-text", ["color": .text("#10151C")]),
     ]
     for (name, values) in looks {
         let widgets = SceneCatalog.widgets.enumerated().map { index, widget in
-            WidgetSettings(layer: LayerSettings(sceneID: widget.id, values: values.merging(["scale": .number(1.6)]) { $1 }), x: [0, 1, 0, 1][index % 4], y: index < 2 ? 0 : 1)
+            WidgetSettings(layer: LayerSettings(sceneID: widget.id, values: values.merging(["scale": .number(1.5), "place": .text(city.text)]) { $1 }), x: Double(index % 2), y: Double(index / 2) / 2)
         }
         try write("widgets-\(name)-day", hour: 12.6, scale: 2, widgets: widgets)
         try write("widgets-\(name)-night", hour: 22.4, clock: ["material": .text("glass")], scale: 2, scene: "silk", widgets: widgets)

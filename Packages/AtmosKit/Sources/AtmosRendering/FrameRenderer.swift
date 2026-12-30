@@ -31,7 +31,11 @@ public final class FrameRenderer {
     public var clockTrailingInset: Float = 0
     public var clockRedrawCount: Int { clock.redrawCount }
     /// Where widgets get facts about this Mac.
-    var readings: @Sendable () -> SystemReadings = { SystemReadings.latest() }
+    var readings: @Sendable ([Place]) -> SystemReadings = { SystemReadings.latest(places: $0) }
+    private var currentReadings: SystemReadings { readings(composition.widgets.compactMap { widget in
+        guard case .text(let text) = widget.layer.values["place"] else { return nil }
+        return Place(text)
+    }) }
 
     public init(composition: Composition, backdrops: BackdropPool = BackdropPool()) throws {
         guard let device = MTLCreateSystemDefaultDevice(), let commands = device.makeCommandQueue() else { throw RenderingError.noMetalDevice }
@@ -51,7 +55,7 @@ public final class FrameRenderer {
 
     /// Draws the parts of the clock and widgets that change by `date` ahead of time.
     public func prepareFaces(for date: Date, width: Int, height: Int) {
-        let size = SIMD2(Float(width), Float(height)), readings = readings()
+        let size = SIMD2(Float(width), Float(height)), readings = currentReadings
         if let settings = composition.clock { clock.prepare(SceneCatalog.clockFace(settings.sceneID), settings, date: date, readings: readings, size: size) }
         for widget in composition.widgets {
             if let face = SceneCatalog.widget(widget.layer.sceneID) { widgets[widget.id]?.prepare(face, widget.layer, date: date, readings: readings, size: size) }
@@ -101,7 +105,7 @@ public final class FrameRenderer {
 
     /// The clock, then the widgets, bottom to top.
     private func placeFaces(date: Date, size: SIMD2<Float>, in buffer: any MTLCommandBuffer) throws -> [(layer: FaceLayer, placed: FaceLayer.Placed)] {
-        let readings = readings()
+        let readings = currentReadings
         var faces: [(layer: FaceLayer, placed: FaceLayer.Placed)] = []
         if let settings = composition.clock {
             faces.append((clock, try clock.place(SceneCatalog.clockFace(settings.sceneID), settings, at: .named(trailingInset: clockTrailingInset),

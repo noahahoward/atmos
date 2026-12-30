@@ -46,8 +46,11 @@ only, then choose **Desktop** and turn off **Show clock**. The screen saver uses
 
 ### Add widgets
 
-Under **Widgets**, choose **Add Widget**, then drag it into place in the preview. Battery, World Clock, Month and Sun are
-available, and the desktop and lock screen can each have their own.
+Under **Widgets**, choose **Add Widget**, then drag it into place in the preview. The desktop and lock
+screen can each have their own.
+
+Weather and Forecast get their data from [Open-Meteo](https://open-meteo.com). Atmos goes online only for these, and sends
+only the city you search for and choose. The other widgets work offline.
 
 ## About
 

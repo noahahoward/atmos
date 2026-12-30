@@ -114,6 +114,17 @@ struct Canvas {
         context.fillPath()
     }
 
+    /// One of Apple's SF Symbols, centered. Several colors fill its parts in order.
+    func symbol(_ name: String, at: CGPoint, height: CGFloat, _ colors: [CGColor]) {
+        let style = NSImage.SymbolConfiguration(pointSize: height, weight: .medium).applying(.init(paletteColors: colors.compactMap(NSColor.init(cgColor:))))
+        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(style), image.size.height > 0 else { return }
+        let size = CGSize(width: image.size.width * height / image.size.height, height: height)
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+        image.draw(in: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height))
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
     func panel(_ rect: CGRect, corner: CGFloat) {
         context.setFillColor(CGColor(srgbRed: 0.03, green: 0.04, blue: 0.06, alpha: 0.42))
         context.addPath(CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil))

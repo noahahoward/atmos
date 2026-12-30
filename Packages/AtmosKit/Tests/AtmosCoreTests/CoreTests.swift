@@ -1,5 +1,6 @@
 @testable import AtmosCore
 import Foundation
+import os
 import Testing
 
 private func temporaryStore() -> SettingsStore {
@@ -256,5 +257,54 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         let sun = SunTimes(sunrise: 3, dayLength: 21.5)
         #expect(sun.sunset == 0.5)
         #expect(sun.isDay(hour: 0.2) && !sun.isDay(hour: 1))
+    }
+}
+
+@Suite struct WeatherTests {
+    private let paris = Place("Paris|48.85|2.35")!
+
+    @Test func placesRoundTripAndAreChecked() {
+        #expect(Place(paris.text) == paris)
+        #expect(Place(name: "A|B", latitude: 1.23456, longitude: -7)?.text == "AB|1.23|-7.0")
+        for bad in ["", "Paris", "Paris|x|2", "Paris|91|2", "|1|2", "Paris|nan|2"] { #expect(Place(bad) == nil, "\(bad)") }
+        #expect(SceneOption("p", "P", .place, default: .text("")).resolve(.text("Paris")) == .text(""))
+    }
+
+    /// Trimmed from real answers.
+    @Test func readsRealAnswers() throws {
+        let weather = try OpenMeteo.parseWeather(Data(#"{"utc_offset_seconds":3600,"current":{"time":1798627500,"interval":900,"temperature_2m":10.3,"weather_code":61,"is_day":1},"daily":{"time":[1798585200,1798671600],"weather_code":[61,80],"temperature_2m_max":[10.4,8.5],"temperature_2m_min":[8.5,5.3]}}"#.utf8))
+        #expect(weather.temperature == 10.3 && weather.sky == .rain && weather.isDay)
+        #expect(weather.days.map(\.high) == [10.4, 8.5])
+        #expect(weather.upcoming(from: Date(timeIntervalSince1970: 1_798_671_601)).map(\.low) == [5.3])
+        let places = try OpenMeteo.parsePlaces(Data(#"{"results":[{"name":"Paris","latitude":48.85341,"longitude":2.3488,"admin1":"Île-de-France Region","country":"France"}]}"#.utf8))
+        #expect(places.map(\.name) == ["Paris, Île-de-France Region, France"])
+        #expect(try OpenMeteo.parsePlaces(Data("{}".utf8)).isEmpty)
+        #expect(throws: (any Error).self) { try OpenMeteo.parseWeather(Data(#"{"error":true}"#.utf8)) }
+    }
+
+    private struct Offline: Error {}
+    @Test func storeRefreshesRetriesAndExpires() async throws {
+        let calls = OSAllocatedUnfairLock(initialState: 0), isOnline = OSAllocatedUnfairLock(initialState: true)
+        let store = WeatherStore { _ in
+            calls.withLock { $0 += 1 }
+            guard isOnline.withLock({ $0 }) else { throw Offline() }
+            return Weather(temperature: 5, sky: .clear, isDay: true, days: [], secondsFromGMT: 0)
+        }
+        let start = Date(timeIntervalSince1970: 1_800_000_000)
+        func ask(_ minutes: Double) async throws -> Weather? {
+            let answer = store.latest(for: paris, now: start.addingTimeInterval(minutes * 60))
+            try await Task.sleep(for: .milliseconds(60))
+            return answer
+        }
+        #expect(try await ask(0) == nil)
+        #expect(try await ask(1)?.temperature == 5)
+        #expect(calls.withLock { $0 } == 1)
+        isOnline.withLock { $0 = false }
+        #expect(try await ask(31) != nil)  // Fails, and keeps what it has.
+        #expect(try await ask(31.5) != nil)
+        #expect(calls.withLock { $0 } == 2)
+        #expect(try await ask(33) != nil)
+        #expect(calls.withLock { $0 } == 3)
+        #expect(try await ask(181) == nil)  // Too old to show as current.
     }
 }

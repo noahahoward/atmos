@@ -1,3 +1,4 @@
+import AppKit
 import AtmosCore
 @testable import AtmosRendering
 import CoreGraphics
@@ -357,11 +358,21 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
 
 @Suite struct WidgetTests {
     static let ids = SceneCatalog.widgets.map(\.id)
-    private static let reading = SystemReadings(battery: .init(percent: 64, minutesLeft: 190))
+    private static let reading = SystemReadings(battery: .init(percent: 64, minutesLeft: 190), weather: [
+        Place("Paris|48.85|2.35")!: sample(12), Place("Oslo|59.91|10.75")!: sample(-3),
+    ])
+    private static func sample(_ temperature: Double) -> Weather {
+        let start = Calendar.current.startOfDay(for: noon), skies: [Weather.Sky] = [.rain, .clear, .snow, .thunder, .fog, .partlyCloudy, .cloudy]
+        return Weather(temperature: temperature, sky: .partlyCloudy, isDay: true, days: skies.enumerated().map {
+            .init(start: start.addingTimeInterval(Double($0) * 86_400), sky: $1, high: temperature + Double($0), low: temperature - 5)
+        }, secondsFromGMT: TimeZone.current.secondsFromGMT(for: noon))
+    }
+    /// Weather widgets show nothing to compare until a city is chosen.
+    private func base(_ id: String) -> [String: OptionValue] { ["weather", "forecast"].contains(id) ? ["place": .text("Paris|48.85|2.35")] : [:] }
     private func renderer(_ widgets: [WidgetSettings], readings: SystemReadings = reading) throws -> FrameRenderer {
         let still = LayerSettings(sceneID: "ridgeline", values: ["time": .text("day")])
         let renderer = try FrameRenderer(composition: Composition(backdrop: still, clock: nil, widgets: widgets))
-        renderer.readings = { readings }
+        renderer.readings = { _ in readings }
         return renderer
     }
     private func draw(_ renderer: FrameRenderer, date: Date = noon) throws -> Data {
@@ -379,11 +390,12 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
 
     @Test(arguments: ids) func everyOptionChangesTheWidget(id: String) throws {
         for option in try #require(SceneCatalog.widget(id)).descriptor.options {
-            var base: [String: OptionValue] = [:]
+            var base = base(id)
             if let condition = option.shownWhen { base[condition.option] = condition.value }
             let candidates: [OptionValue] = switch option.kind {
             case .range(let range): [.number(range.lowerBound), .number(range.upperBound)]
             case .choice(let choices): choices.map { .text($0.id) }
+            case .place: [.text("Oslo|59.91|10.75")]
             default: [.text("#5BB8FF")]
             }
             let evening = noon.addingTimeInterval(8 * 3600), before = try draw(renderer([widget(id, base)]), date: evening)
@@ -392,7 +404,7 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
     }
 
     @Test(arguments: ids) func contentCoversEverythingThatIsDrawn(id: String) throws {
-        let settings = [widget(id)], running = try renderer(settings)
+        let settings = [widget(id, base(id))], running = try renderer(settings)
         for step in [0, 61, 10_800, 39_600, 93_600, 3_456_000] as [TimeInterval] {
             let date = noon.addingTimeInterval(step)
             #expect(try draw(running, date: date) == draw(renderer(settings), date: date), "\(id) is stale after \(step) s")
@@ -406,6 +418,23 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         #expect(Widgets.batteryStatus(.init(percent: 40, minutesLeft: 125)) == "2 h 5 min left")
         #expect(Widgets.batteryStatus(.init(percent: 40, isCharging: true, isPluggedIn: true, minutesLeft: 45)) == "Full in 45 min")
         #expect(Widgets.batteryStatus(.init(percent: 100, isPluggedIn: true)) == "Charged")
+    }
+
+    @Test func weatherWaitsForACityAndData() throws {
+        let unset = try draw(renderer([widget("weather")])), known = try draw(renderer([widget("weather", base("weather"))]))
+        let offline = try draw(renderer([widget("weather", base("weather"))], readings: SystemReadings()))
+        #expect(Set([unset, known, offline]).count == 3)
+    }
+
+    @Test func everySkyHasASymbol() {
+        for sky in [Weather.Sky.clear, .partlyCloudy, .cloudy, .fog, .drizzle, .rain, .sleet, .snow, .thunder] {
+            for isDay in [true, false] {
+                let name = WeatherWidgets.symbol(sky, isDay: isDay, ink: RGB(1, 1, 1)).name
+                #expect(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil, "\(name)")
+            }
+        }
+        #expect(WeatherWidgets.degrees(-0.4, "c") == "0°")
+        #expect(WeatherWidgets.degrees(100, "f") == "212°")
     }
 
     @Test func removedAndUnknownWidgetsDisappear() throws {

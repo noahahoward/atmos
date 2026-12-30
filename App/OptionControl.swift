@@ -38,6 +38,8 @@ struct OptionControl: View {
                 set: { values[option.id] = .text(SceneOption.text(from: $0)) }))
         case (.text, .text(let text)):
             TextField(option.label, text: binding(text) { .text($0) }, prompt: Text("Optional"))
+        case (.place, .text(let text)):
+            PlaceControl(label: option.label, text: binding(text) { .text($0) })
         default: EmptyView()
         }
     }

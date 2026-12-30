@@ -2,7 +2,7 @@ import AppKit
 import AtmosCore
 
 enum Widgets {
-    static let all: [Widget] = [battery, worldClock, month, sun]
+    static let all: [Widget] = [battery, worldClock, month, sun, WeatherWidgets.current, WeatherWidgets.forecast]
 
     static let battery = Widget("battery", "Battery", accent: "#5EE0A0") { moment, _ in
         guard let battery = moment.readings.battery else { return ["none"] }

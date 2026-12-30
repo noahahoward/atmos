@@ -49,6 +49,8 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   free. `WidgetLayout` turns a widget's saved place into a frame for both the renderer and the editor. Places are shares of
   the free space rather than pixels, so one look fits displays of any shape.
 - **Widgets read this Mac through `SystemReadings`**, which refreshes at most every five seconds.
+- **Weather is fetched by whichever process draws it**, so it stays current with the app closed. `WeatherStore` updates every
+  30 minutes, retries sooner after a failure, and drops weather older than three hours rather than show it as current.
 - **Settings only ever gain optional keys**, so files from older versions keep loading.
 
 ## Known limitations

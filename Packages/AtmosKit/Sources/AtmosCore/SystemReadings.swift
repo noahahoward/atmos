@@ -2,7 +2,7 @@ import Foundation
 import IOKit.ps
 import os
 
-/// Facts about this Mac that widgets show.
+/// Facts about this Mac and the outside world that widgets show.
 public struct SystemReadings: Hashable, Sendable {
     public struct Battery: Hashable, Sendable {
         /// 0 to 100.
@@ -17,12 +17,19 @@ public struct SystemReadings: Hashable, Sendable {
     }
     /// nil on a Mac without a battery.
     public var battery: Battery?
-    public init(battery: Battery? = nil) { self.battery = battery }
+    public var weather: [Place: Weather]
+    public init(battery: Battery? = nil, weather: [Place: Weather] = [:]) { self.battery = battery; self.weather = weather }
 
     private static let cache = OSAllocatedUnfairLock<(readings: SystemReadings, time: ContinuousClock.Instant)?>(initialState: nil)
 
-    /// Read again at most every five seconds, so this is cheap enough to ask for on every frame.
-    public static func latest() -> SystemReadings {
+    /// Cheap enough to ask for on every frame: this Mac is read at most every five seconds, and weather updates on its own.
+    public static func latest(places: [Place] = []) -> SystemReadings {
+        var readings = ofThisMac()
+        for place in places { readings.weather[place] = WeatherStore.shared.latest(for: place) }
+        return readings
+    }
+
+    private static func ofThisMac() -> SystemReadings {
         cache.withLock { cached in
             if let cached, ContinuousClock.now - cached.time < .seconds(5) { return cached.readings }
             let fresh = SystemReadings(battery: readBattery())
