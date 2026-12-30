@@ -241,13 +241,23 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         surface.setMenuBarText(.white)
         try await Task.sleep(for: .milliseconds(100))
         #expect(try brightness(surface, 0..<24) == plain)  // Nothing until the display is known to have a menu bar.
-        surface.setMenuBarHeight(24)
+        surface.setMenuBarStrip(.tinted(24))
         try await Task.sleep(for: .milliseconds(100))
         #expect(try brightness(surface, 0..<24) < plain * 0.6)
         #expect(try brightness(surface, 24..<200) == below)
         surface.setMenuBarText(.black)
         try await Task.sleep(for: .milliseconds(100))
         #expect(try brightness(surface, 0..<24) > plain + 15)
+        // Behind another app's cover: solid, so 0 but for the unused alpha byte.
+        surface.setMenuBarText(.white)
+        surface.setMenuBarStrip(.plain(24))
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try brightness(surface, 0..<24) == 63.75)
+        #expect(try brightness(surface, 24..<200) == below)
+        surface.setMenuBarStrip(.none)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try brightness(surface, 0..<24) == plain)
+        surface.setMenuBarStrip(.plain(24))
         // The lock screen has no menu bar, whether or not it has its own look.
         for look in [Look(bare), Look(withClock, lock: bare)] {
             surface.setLook(look)

@@ -29,7 +29,7 @@ public final class WallpaperSurface: @unchecked Sendable {
     private var motion = 0.0
     private var trailingInset: CGFloat = 0
     private var preparedSecond = 0.0
-    private var menuBarText = MenuBarText.automatic, menuBarHeight: CGFloat = 0
+    private var menuBarText = MenuBarText.automatic, menuBarStrip = MenuBarStrip.none
     private var lastPixels: CVPixelBuffer?
     /// Whether `lastPixels` was drawn while private details could show, in either look.
     private var lastIsPrivate = false
@@ -104,19 +104,35 @@ public final class WallpaperSurface: @unchecked Sendable {
         }
     }
 
-    /// How much of the top to tint, in points; 0 for none.
-    public func setMenuBarHeight(_ height: CGFloat) {
+    /// How to treat the strip behind the menu bar, given its height in points.
+    public enum MenuBarStrip: Hashable, Sendable {
+        /// Left as it is.
+        case none
+        /// A shade of the scene's own color, for a strip people can see.
+        case tinted(CGFloat)
+        /// Solid black or white, for a strip that another app covers. It still shows for a moment while the wallpaper slides
+        /// between desktops, over a cover that is most likely plain too.
+        case plain(CGFloat)
+    }
+
+    public func setMenuBarStrip(_ strip: MenuBarStrip) {
         queue.async { [self] in
-            guard height != menuBarHeight else { return }
-            menuBarHeight = height
+            guard strip != menuBarStrip else { return }
+            menuBarStrip = strip
             // At once even when hardly drawing, since macOS takes a moment to follow.
             if isBarelyDrawing { do { try draw(elapsed: 0) } catch { report(error) } }
         }
     }
 
     private var menuBarShade: FrameRenderer.MenuBarShade? {
-        guard menuBarText != .automatic, menuBarHeight > 0, !state.isPreview else { return nil }
-        return .init(light: menuBarText == .black ? 1 : 0, amount: 1, height: Float((menuBarHeight * scale * resolution).rounded()))
+        guard menuBarText != .automatic, !state.isPreview else { return nil }
+        let (height, plain): (CGFloat, Float)
+        switch menuBarStrip {
+        case .none: return nil
+        case .tinted(let points): (height, plain) = (points, 0)
+        case .plain(let points): (height, plain) = (points, 1)
+        }
+        return .init(light: menuBarText == .black ? 1 : 0, amount: 1, height: Float((height * scale * resolution).rounded()), plain: plain)
     }
 
     public func setPlayback(_ change: @escaping @Sendable (inout PlaybackState) -> Void) {

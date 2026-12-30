@@ -40,6 +40,8 @@ public final class FrameRenderer {
         var amount: Float
         /// Pixels from the top.
         var height: Float
+        /// 1 for solid black or white, 0 for a shade of the scene's own color.
+        var plain: Float
     }
     public var menuBarShade: MenuBarShade?
 
@@ -70,7 +72,7 @@ public final class FrameRenderer {
         }
         """, fragment: "overlay", pixelFormat: Self.pixelFormat, blended: true)
         shadePipeline = try makePipeline(device: device, source: """
-        struct Shade { float light, amount, height; };
+        struct Shade { float light, amount, height, plain; };
         fragment float4 menuBarShade(float4 position [[position]], constant Shade &u [[buffer(0)]], float4 scene [[color(0)]]) {
             if (position.y >= u.height) discard_fragment();
             float3 color = scene.rgb;
@@ -79,7 +81,8 @@ public final class FrameRenderer {
             float3 deep = pow(color, 2.6) * 0.34, pale = mix(color, float3(1), 0.8);
             float3 dark = mix(color, deep, mix(0.25, 0.86, smoothstep(0.04, 0.32, brightness)));
             float3 bright = mix(color, pale, mix(1.0, 0.25, smoothstep(0.55, 0.92, brightness)));
-            return float4(mix(color, u.light > 0.5 ? bright : dark, u.amount), 1);
+            float3 tinted = u.plain > 0.5 ? float3(u.light) : u.light > 0.5 ? bright : dark;
+            return float4(mix(color, tinted, u.amount), 1);
         }
         """, fragment: "menuBarShade", pixelFormat: Self.pixelFormat, blended: false)
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &textures) == kCVReturnSuccess else { throw RenderingError.resourceCreationFailed("texture cache") }

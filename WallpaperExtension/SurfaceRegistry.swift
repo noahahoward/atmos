@@ -12,7 +12,7 @@ final class SurfaceRegistry {
         let watchedDisplay: CGDirectDisplayID?
         var isCovered = false
         var isUnlocked: Bool?
-        var menuBarHeight: CGFloat?
+        var menuBarStrip = WallpaperSurface.MenuBarStrip.none
         /// Checks in a row without a menu bar. It also disappears for a moment during system animations.
         var checksWithoutMenuBar = 0
         var teardown: DispatchWorkItem?
@@ -153,11 +153,11 @@ final class SurfaceRegistry {
         let bar = WindowCoverage.menuBar(on: CGDisplayBounds(entry.watchedDisplay!))
         entry.checksWithoutMenuBar = bar == nil ? entry.checksWithoutMenuBar + 1 : 0
         guard bar != nil || entry.checksWithoutMenuBar >= 6 else { return }
-        let height = bar.map { entry.isCovered || $0.isBacked ? $0.height : 0 } ?? 0
-        guard height != entry.menuBarHeight else { return }
-        entry.menuBarHeight = height
-        entry.surface.setMenuBarHeight(height)
-        extensionLog("menu bar tint height=\(height)")
+        let strip: WallpaperSurface.MenuBarStrip = bar.map { $0.isBacked ? .plain($0.height) : entry.isCovered ? .tinted($0.height) : .none } ?? .none
+        guard strip != entry.menuBarStrip else { return }
+        entry.menuBarStrip = strip
+        entry.surface.setMenuBarStrip(strip)
+        extensionLog("menu bar strip=\(strip)")
     }
 
     private func applySettings() {
