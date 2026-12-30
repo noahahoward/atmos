@@ -28,7 +28,7 @@ final class Ridgeline: BackdropScene {
     private var drift = 0.0
 
     init(device: any MTLDevice, pixelFormat: MTLPixelFormat) throws {
-        pipeline = try makePipeline(device: device, source: Self.shader, fragment: "ridgeline", pixelFormat: pixelFormat, blended: false)
+        pipeline = try makePipeline(device: device, source: ShaderLibrary.noise + Self.shader, fragment: "ridgeline", pixelFormat: pixelFormat, blended: false)
     }
 
     func encode(into encoder: any MTLRenderCommandEncoder, context: FrameContext, options: ResolvedOptions) {
@@ -61,24 +61,6 @@ final class Ridgeline: BackdropScene {
         float stars, mist, twinkle, isDay;
     };
 
-    // Lattice noise that repeats every 256 units.
-    static float hash(int2 p) {
-        uint2 q = uint2(p & 255);
-        uint h = q.x * 374761393u + q.y * 668265263u;
-        h = (h ^ (h >> 13)) * 1274126177u;
-        return float((h ^ (h >> 16)) & 0xffffffu) / 16777215.0;
-    }
-    static float noise(float2 p) {
-        int2 i = int2(floor(p));
-        float2 f = fract(p);
-        f = f * f * f * (f * (f * 6 - 15) + 10);
-        return mix(mix(hash(i), hash(i + int2(1, 0)), f.x), mix(hash(i + int2(0, 1)), hash(i + int2(1, 1)), f.x), f.y);
-    }
-    static float fbm(float2 p, int octaves) {
-        float sum = 0, amplitude = 0.5;
-        for (int i = 0; i < octaves; i++) { sum += amplitude * noise(p); p = p * 2 + float2(37, 17); amplitude *= 0.5; }
-        return sum;
-    }
     static float ridgeHeight(float x, float depth, float layer) {
         float frequency = mix(2.6, 1.3, depth);
         float broad = fbm(float2(x * frequency + layer * 19.7, layer * 7.3), 3);

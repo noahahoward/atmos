@@ -3,7 +3,7 @@ import AtmosCore
 
 /// Faces built around digits, rings and pictures.
 enum DigitalFaces {
-    static let all: [any ClockFace] = [stack, grid, rings, solar, moon]
+    static let all: [any ClockFace] = [stack, grid, rings, solar, horizon, moon]
 
     private static func bold(_ initial: Double) -> SceneOption { SceneOption("weight", "Weight", .range(0...1), default: .number(initial)) }
 
@@ -121,6 +121,50 @@ enum DigitalFaces {
             canvas.text(text, at: canvas.point(0, 0.03), size: canvas.fitted("00:00", size: canvas.radius * 0.5, weight: .semibold, face: "rounded", width: canvas.radius * 1.12), weight: .semibold, face: "rounded", canvas.ink.cg())
         case .over:
             canvas.text(moment.text(.dateTime.weekday(.wide).day()), at: canvas.point(0.5, 0.27), size: canvas.radius * 0.095, weight: .medium, face: "rounded", canvas.ink.cg(0.8))
+        }
+    }
+
+    /// The sun's path through the day as a curve, with the horizon where it rises and sets.
+    static let horizon = DrawnFace("horizon", "Horizon", options: [FaceOptions.typeface("sans"), bold(0.375), FaceOptions.format],
+                                   extent: CGSize(width: 1.0, height: 0.56)) { part, moment, options in
+        switch part {
+        case .under: ["\(moment.hour):\(moment.minute)"]
+        case .shapes: [moment.time(options)]
+        case .over: ["\(moment.dayOfYear)"]
+        }
+    } draw: { part, canvas, moment, options in
+        let box = canvas.bounds, face = options.text("typeface"), top = box.maxY - box.height * 0.17
+        switch part {
+        case .under:
+            let noon = (DaylightClock.sunrise + DaylightClock.sunset) / 2, level = cos((DaylightClock.sunset - noon) / 24 * 2 * .pi)
+            let base = box.minY + box.height * 0.27, reach = box.height * 0.27
+            func spot(_ turn: Double) -> CGPoint { CGPoint(x: box.minX + box.width * turn, y: base + (cos((turn * 24 - noon) / 24 * 2 * .pi) - level) * reach) }
+            let now = moment.dayTurn, isDay = DaylightClock(date: moment.date).isDay
+            func curve(_ from: Double, _ to: Double, _ color: CGColor, _ width: CGFloat) {
+                guard to > from else { return }
+                canvas.context.addLines(between: (0...160).map { spot(from + (to - from) * Double($0) / 160) })
+                canvas.context.setStrokeColor(color)
+                canvas.context.setLineWidth(width)
+                canvas.context.setLineCap(.round)
+                canvas.context.setLineJoin(.round)
+                canvas.context.strokePath()
+            }
+            canvas.context.setStrokeColor(canvas.ink.cg(0.35))
+            canvas.context.setLineWidth(box.height * 0.005)
+            canvas.context.move(to: CGPoint(x: box.minX, y: base))
+            canvas.context.addLine(to: CGPoint(x: box.maxX, y: base))
+            canvas.context.strokePath()
+            curve(0, 1, canvas.ink.cg(0.45), box.height * 0.013)
+            let rise = DaylightClock.sunrise / 24, set = DaylightClock.sunset / 24
+            curve(rise, min(max(now, rise), set), canvas.accent.cg(), box.height * 0.022)
+            canvas.disc(spot(now), box.height * 0.060, isDay ? canvas.accent.cg(0.35) : canvas.ink.cg(0.22))
+            canvas.disc(spot(now), box.height * 0.036, isDay ? CGColor(srgbRed: 1, green: 0.97, blue: 0.86, alpha: 1) : canvas.ink.cg())
+        case .shapes:
+            let weight = Typeface.weight(options.number("weight"))
+            canvas.text(moment.time(options), at: CGPoint(x: box.minX, y: top), size: box.height * 0.36, weight: weight, face: face, canvas.ink.cg(), align: .left)
+        case .over:
+            canvas.text(moment.text(.dateTime.weekday(.wide)), at: CGPoint(x: box.maxX, y: top + box.height * 0.07), size: box.height * 0.075, weight: .semibold, face: face, canvas.accent.cg(), align: .right)
+            canvas.text(moment.text(.dateTime.month(.wide).day()), at: CGPoint(x: box.maxX, y: top - box.height * 0.05), size: box.height * 0.075, weight: .medium, face: face, canvas.ink.cg(0.85), align: .right)
         }
     }
 

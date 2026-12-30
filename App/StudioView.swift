@@ -71,7 +71,11 @@ struct StudioView: View {
                 }
             }
             let backdrop = SceneCatalog.backdrop(model.composition.backdrop.sceneID)
-            Section(backdrop.name) {
+            Section("Scene") {
+                // Options with the same meaning, such as palette, carry over to the new scene.
+                Picker("Scene", selection: Binding(get: { backdrop.id }, set: { model.composition.backdrop.sceneID = $0 })) {
+                    ForEach(SceneCatalog.backdrops) { Text($0.name).tag($0.id) }
+                }
                 ForEach(backdrop.visibleOptions(model.composition.backdrop.values)) { OptionControl(option: $0, values: $model.composition.backdrop.values) }
             }
             Section("Clock") {

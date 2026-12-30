@@ -1,11 +1,12 @@
 import AtmosCore
 import CoreGraphics
 import Metal
+import MetalPerformanceShaders
 
 /// Keeps each layer of the clock as a texture and draws them over the backdrop.
 final class ClockLayer {
     fileprivate struct Key: Hashable { let sceneID: String, content: [String]?, options: ResolvedOptions, reference: Int, width: Int, height: Int }
-    fileprivate struct Layer { let key: Key, ink: (any MTLTexture)?, shape: GlassMaterial.Shape? }
+    fileprivate struct Layer { let key: Key, ink: (any MTLTexture)?, blurred: (any MTLTexture)?, shape: GlassMaterial.Shape? }
 
     private let device: any MTLDevice
     private let pipeline: any MTLRenderPipelineState
@@ -19,9 +20,13 @@ final class ClockLayer {
         glass = try GlassMaterial(device: device, pixelFormat: pixelFormat)
         pipeline = try makePipeline(device: device, source: """
         fragment float4 clockFace(float4 position [[position]], constant float4 &frame [[buffer(0)]],
-                                  constant float &opacity [[buffer(1)]], texture2d<float> face [[texture(0)]]) {
+                                  constant float &opacity [[buffer(1)]], constant float4 &halo [[buffer(2)]],
+                                  texture2d<float> face [[texture(0)]], texture2d<float> blurred [[texture(1)]]) {
             constexpr sampler linear(filter::linear, address::clamp_to_zero);
-            return face.sample(linear, (position.xy - frame.xy) / frame.zw) * opacity;
+            float2 uv = (position.xy - frame.xy) / frame.zw;
+            float4 ink = face.sample(linear, uv);
+            float shade = blurred.sample(linear, uv).a * halo.a * (1 - ink.a);
+            return (ink + float4(halo.rgb * shade, shade)) * opacity;
         }
         """, fragment: "clockFace", pixelFormat: pixelFormat, blended: true)
     }
@@ -47,11 +52,11 @@ final class ClockLayer {
             let key = Key(sceneID: face.descriptor.id, content: face.content(part, at: moment, options: options), options: options,
                           reference: Int(reference), width: width, height: height)
             guard key != layers[part]?.key else { continue }
-            guard key.content != nil else { layers[part] = Layer(key: key, ink: nil, shape: nil); continue }
+            guard key.content != nil else { layers[part] = Layer(key: key, ink: nil, blurred: nil, shape: nil); continue }
             let isGlass = part == .shapes && GlassMaterial.isOn(options)
             let (ink, outside) = try rasterize(face, part, isGlass: isGlass, moment: moment, options: options, reference: CGFloat(reference), width: width, height: height)
             let shape = try outside.map { try glass.makeShape(mask: ink, outside: $0, reference: reference, in: buffer) }
-            layers[part] = Layer(key: key, ink: ink, shape: shape)
+            layers[part] = Layer(key: key, ink: ink, blurred: isGlass ? nil : try soften(ink, reference: reference, in: buffer), shape: shape)
             redrawCount += 1
         }
         let frame = Self.frame(of: SIMD2(Float(width), Float(height)), position: options.text("position"),
@@ -75,13 +80,25 @@ final class ClockLayer {
         drawInk(.over, of: placed, into: encoder)
     }
 
+    /// The soft halo behind solid shapes, blurred on the GPU because Core Graphics takes longer than a frame.
+    private func soften(_ ink: any MTLTexture, reference: Float, in buffer: any MTLCommandBuffer) throws -> any MTLTexture {
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: ink.pixelFormat, width: ink.width, height: ink.height, mipmapped: false)
+        descriptor.usage = [.shaderRead, .shaderWrite]
+        descriptor.storageMode = .private
+        guard let blurred = device.makeTexture(descriptor: descriptor) else { throw RenderingError.resourceCreationFailed("clock halo") }
+        MPSImageGaussianBlur(device: device, sigma: reference * 0.01).encode(commandBuffer: buffer, sourceTexture: ink, destinationTexture: blurred)
+        return blurred
+    }
+
     private func drawInk(_ part: ClockPart, of placed: Placed, into encoder: any MTLRenderCommandEncoder) {
-        guard let ink = placed.layers[part]?.ink else { return }
-        var frame = placed.frame, alpha = placed.opacity
+        guard let layer = placed.layers[part], let ink = layer.ink, let blurred = layer.blurred else { return }
+        var frame = placed.frame, alpha = placed.opacity, halo = placed.look.tint.halo
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&frame, length: 16, index: 0)
         encoder.setFragmentBytes(&alpha, length: 4, index: 1)
+        encoder.setFragmentBytes(&halo, length: 16, index: 2)
         encoder.setFragmentTexture(ink, index: 0)
+        encoder.setFragmentTexture(blurred, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
@@ -106,11 +123,7 @@ final class ClockLayer {
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { throw RenderingError.resourceCreationFailed("clock bitmap") }
-        // Glass casts its own shadow.
-        if !isGlass && !(part == .over && face.hasSecondHand) { context.setShadow(offset: .zero, blur: reference * 0.02, color: options.color("color").halo) }
-        context.beginTransparencyLayer(auxiliaryInfo: nil)
         face.draw(part, at: moment, options: options, reference: reference, size: CGSize(width: width, height: height), in: context)
-        context.endTransparencyLayer()
         guard let data = context.data else { throw RenderingError.resourceCreationFailed("clock bitmap") }
         let ink = try upload(data, .bgra8Unorm, width, height, bytesPerRow: context.bytesPerRow)
         guard isGlass else { return (ink, nil) }

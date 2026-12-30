@@ -203,3 +203,56 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         #expect(min(new, 1 - new) < 0.04)
     }
 }
+
+@Suite struct BackdropSceneTests {
+    static let ids = SceneCatalog.backdrops.map(\.id)
+    private func frames(_ id: String, _ values: [String: OptionValue] = [:], hour: Double = 12.58, motions: [Double] = [0]) throws -> [[UInt8]] {
+        let pool = try FrameRenderer.makePool(width: 240, height: 150)
+        let renderer = try FrameRenderer(composition: Composition(backdrop: LayerSettings(sceneID: id, values: values), clock: nil))
+        return try motions.map { motion in
+            let buffer = try FrameRenderer.makeBuffer(from: pool)
+            try renderer.render(into: buffer, date: Calendar.current.startOfDay(for: noon).addingTimeInterval(hour * 3600), motion: motion)
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            return Array(UnsafeRawBufferPointer(start: CVPixelBufferGetBaseAddress(buffer)!, count: CVPixelBufferGetBytesPerRow(buffer) * 150))
+        }
+    }
+    private func largestDifference(_ a: [UInt8], _ b: [UInt8]) -> Int { zip(a, b).map { abs(Int($0) - Int($1)) }.max() ?? 0 }
+
+    @Test func identifiersAreUnique() { #expect(Set(Self.ids).count == Self.ids.count) }
+
+    @Test(arguments: ids) func everySceneMovesAndIsNotFlat(id: String) throws {
+        let images = try frames(id, motions: [0, 6])
+        #expect(largestDifference(images[0], images[1]) > 8)
+        #expect(Set(images[0]).count > 40)
+    }
+
+    @Test(arguments: ids) func motionZeroStandsStill(id: String) throws {
+        let images = try frames(id, ["motion": .number(0)], motions: [0, 6])
+        #expect(images[0] == images[1])
+    }
+
+    @Test(arguments: ids.filter { $0 != "ridgeline" }) func sceneLoopsWithoutASeam(id: String) throws {
+        let images = try frames(id, motions: [0, SceneLoop.seconds - 0.001, SceneLoop.seconds])
+        #expect(largestDifference(images[0], images[1]) <= 3)
+        #expect(largestDifference(images[0], images[2]) <= 1)
+    }
+
+    @Test(arguments: ids) func everyOptionChangesTheScene(id: String) throws {
+        for option in SceneCatalog.backdrop(id).options where option.id != "motion" {
+            let candidates: [OptionValue] = switch (option.kind, option.defaultValue) {
+            case (.toggle, .bool(let value)): [.bool(!value)]
+            case (.range(let range), _): [.number(range.lowerBound), .number(range.upperBound)]
+            case (.choice(let choices), _): choices.map { .text($0.id) }
+            default: []
+            }
+            let before = try frames(id, hour: 23.4)[0]
+            #expect(try candidates.contains { try frames(id, [option.id: $0], hour: 23.4)[0] != before }, "\(option.id) has no effect on \(id)")
+        }
+    }
+
+    @Test func tideChangesHourWithoutAJump() throws {
+        let before = try frames("tide", ["dim": .bool(false)], hour: 13.9999)[0], after = try frames("tide", ["dim": .bool(false)], hour: 14.0001)[0]
+        #expect(largestDifference(before, after) <= 14)
+    }
+}

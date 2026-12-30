@@ -15,17 +15,11 @@ enum ClockPart: CaseIterable {
 protocol ClockFace: Sendable {
     /// Must include every option in `FaceOptions.required`.
     var descriptor: SceneDescriptor { get }
-    /// Whether `over` changes every second. It then gets no soft shadow, which is too slow to redraw that often.
-    var hasSecondHand: Bool { get }
     /// Everything that decides how `part` looks at this moment, besides the options. nil leaves the layer out.
     func content(_ part: ClockPart, at moment: Moment, options: ResolvedOptions) -> [String]?
     /// Size in pixels for a display whose shorter side is `reference` pixels.
     func size(at moment: Moment, options: ResolvedOptions, reference: CGFloat) -> CGSize
     func draw(_ part: ClockPart, at moment: Moment, options: ResolvedOptions, reference: CGFloat, size: CGSize, in context: CGContext)
-}
-
-extension ClockFace {
-    var hasSecondHand: Bool { false }
 }
 
 /// A time broken into the parts faces need.
@@ -139,5 +133,5 @@ enum Typeface {
 extension RGB {
     func cg(_ alpha: Double = 1) -> CGColor { CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
     /// A soft halo that separates this color from any scene.
-    var halo: CGColor { CGColor(gray: 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.4 ? 1 : 0, alpha: 0.28) }
+    var halo: SIMD4<Float> { SIMD4(SIMD3(repeating: 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.4 ? 1 : 0), 0.28) }
 }

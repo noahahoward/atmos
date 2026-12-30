@@ -1,17 +1,17 @@
-// Renders stills for visual review.  usage: atmos-stills <output dir> [faces]
+// Renders stills for visual review.  usage: atmos-stills <output dir> [faces|scenes]
 import AtmosCore
 import AtmosRendering
 import Foundation
 import ImageIO
 import UniformTypeIdentifiers
 
-guard let path = CommandLine.arguments.dropFirst().first else { print("usage: atmos-stills <output dir> [faces]"); exit(2) }
+guard let path = CommandLine.arguments.dropFirst().first else { print("usage: atmos-stills <output dir> [faces|scenes]"); exit(2) }
 let output = URL(filePath: path)
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
-func write(_ name: String, hour: Double, backdrop: [String: OptionValue] = [:], clock: [String: OptionValue] = [:], scale: Int = 1, face: String = "numeral") throws {
+func write(_ name: String, hour: Double, backdrop: [String: OptionValue] = [:], clock: [String: OptionValue] = [:], scale: Int = 1, face: String = "numeral", scene: String = "ridgeline") throws {
     let date = Calendar.current.startOfDay(for: Date()).addingTimeInterval(hour * 3600)
-    let composition = Composition(backdrop: LayerSettings(sceneID: "ridgeline", values: backdrop), clock: LayerSettings(sceneID: face, values: clock))
+    let composition = Composition(backdrop: LayerSettings(sceneID: scene, values: backdrop), clock: LayerSettings(sceneID: face, values: clock))
     let image = try FrameRenderer.image(of: composition, width: 1512 * scale, height: 982 * scale, date: date, motion: 40)
     let url = output.appending(path: "\(name).png")
     guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { throw CocoaError(.fileWriteUnknown) }
@@ -23,6 +23,12 @@ if CommandLine.arguments.dropFirst(2).first == "faces" {
     for (index, face) in SceneCatalog.clocks.enumerated() {
         try write("face-\(face.id)", hour: [10.153, 18.75, 22.153][index % 3], face: face.id)
         try write("glass-\(face.id)", hour: [18.75, 10.153, 6.62][index % 3], clock: ["material": .text("glass")], face: face.id)
+    }
+    exit(0)
+}
+if CommandLine.arguments.dropFirst(2).first == "scenes" {
+    for scene in SceneCatalog.backdrops {
+        for (name, hour) in [("morning", 7.2), ("noon", 12.6), ("night", 22.4)] { try write("scene-\(scene.id)-\(name)", hour: hour, scene: scene.id) }
     }
     exit(0)
 }

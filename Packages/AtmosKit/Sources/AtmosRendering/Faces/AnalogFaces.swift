@@ -3,7 +3,7 @@ import AtmosCore
 
 /// Faces with an hour and a minute hand.
 enum AnalogFaces {
-    static let all: [any ClockFace] = [minimal, field, pacific, metro, quarter, dualTime, chronometer, world, regulator]
+    static let all: [any ClockFace] = [minimal, field, pacific, metro, quarter, dualTime, chronometer, quartet, world, regulator]
 
     private static let hands = SceneOption("hands", "Hands", .choice([.init("baton", "Baton"), .init("taper", "Tapered")]), default: .text("baton"))
 
@@ -13,7 +13,7 @@ enum AnalogFaces {
     private static func analog(_ id: String, _ name: String, plate: Bool, reach: Double = 1, extra: [SceneOption] = [],
                                dialContent: @escaping @Sendable (Moment, ResolvedOptions) -> [String] = { _, _ in [] },
                                dial: @escaping @Sendable (Canvas, Moment, ResolvedOptions) -> Void) -> DrawnFace {
-        DrawnFace(id, name, hasSecondHand: true, options: extra + [hands, FaceOptions.seconds, FaceOptions.plate(plate)]) { part, moment, options in
+        DrawnFace(id, name, options: extra + [hands, FaceOptions.seconds, FaceOptions.plate(plate)]) { part, moment, options in
             switch part {
             case .under: dialContent(moment, options)
             case .shapes: ["\(moment.hour % 12):\(moment.minute)"]
@@ -137,6 +137,27 @@ enum AnalogFaces {
         canvas.text("\(moment.day)", at: canvas.point(0, 0.40), size: canvas.radius * 0.15, weight: .semibold, face: "rounded", canvas.ink.cg())
     }
 
+    /// Date, moon, year and a 24-hour dial in the four quarters.
+    static let quartet = analog("quartet", "Quartet", plate: true, dialContent: { moment, _ in
+        ["\(moment.dayOfYear) \(moment.hour):\(moment.minute)", "\(moment.moonStep)"]
+    }) { canvas, moment, _ in
+        canvas.ticks(60, from: 0.935, to: 0.97, width: 0.007, canvas.ink.cg(0.6), skippingEvery: 5)
+        for i in 1...12 { canvas.text("\(i)", at: canvas.point(Double(i) / 12, 0.835), size: canvas.radius * 0.115, weight: .medium, canvas.ink.cg(0.9)) }
+        let small = canvas.radius * 0.205
+        let dials = [0, 0.25, 0.5, 0.75].map { canvas.dial(at: canvas.point($0, 0.47), radius: small) }
+        for dial in dials { dial.disc(dial.center, small * 1.06, CGColor(gray: 0, alpha: 0.30)) }
+        dials[0].text(moment.text(.dateTime.weekday(.abbreviated)).uppercased(), at: dials[0].point(0, 0.42), size: small * 0.30, weight: .semibold, canvas.accent.cg())
+        dials[0].text("\(moment.day)", at: dials[0].point(0.5, 0.22), size: small * 0.82, weight: .medium, canvas.ink.cg())
+        dials[1].moon(at: dials[1].center, radius: small * 0.74, phase: moment.moonPhase, lit: canvas.ink.cg(), dark: canvas.ink.cg(0.16))
+        dials[2].arc(from: 0, to: 1, at: 0.80, width: 0.16, canvas.ink.cg(0.18))
+        dials[2].arc(from: 0, to: moment.yearProgress, at: 0.80, width: 0.16, canvas.accent.cg(), cap: .round)
+        dials[2].text("W\(moment.week)", at: dials[2].center, size: small * 0.42, weight: .semibold, canvas.ink.cg())
+        dials[3].ticks(24, from: 0.80, to: 0.96, width: 0.03, canvas.ink.cg(0.6))
+        for (label, turn) in [("24", 0.0), ("6", 0.25), ("12", 0.5), ("18", 0.75)] { dials[3].text(label, at: dials[3].point(turn, 0.56), size: small * 0.25, weight: .semibold, canvas.ink.cg(0.85)) }
+        dials[3].hand(moment.dayTurn, length: 0.74, width: 0.06, canvas.accent.cg())
+        dials[3].disc(dials[3].center, small * 0.09, canvas.accent.cg())
+    }
+
     static let world = analog("world", "World", plate: true, reach: 0.60, dialContent: { moment, _ in
         [TimeZone.current.identifier, "\(moment.dayOfYear) \(moment.hour):\(moment.minute)"]
     }) { canvas, moment, _ in
@@ -155,7 +176,7 @@ enum AnalogFaces {
     }
 
     /// Separate dials for hours, minutes and seconds, like a clockmaker's reference clock.
-    static let regulator = DrawnFace("regulator", "Regulator", hasSecondHand: true, options: [FaceOptions.plate(true)], extent: CGSize(width: 1.14, height: 0.42)) { part, moment, _ in
+    static let regulator = DrawnFace("regulator", "Regulator", options: [FaceOptions.plate(true)], extent: CGSize(width: 1.14, height: 0.42)) { part, moment, _ in
         switch part {
         case .under: []
         case .shapes: ["\(moment.hour % 12):\(moment.minute)"]

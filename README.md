@@ -37,7 +37,7 @@ System Settings, under Lock Screen or under Wallpaper > Clock Appearance.
 
 ## About
 
-This is an early version with one scene (Ridgeline, mountains that follow the time of day) and 15 [clock faces](docs/clock-faces.md), in solid color or Liquid Glass.
+This is an early version with 8 animated scenes and 17 [clock faces](docs/clock-faces.md), in solid color or Liquid Glass.
 
 ## Build from source
 

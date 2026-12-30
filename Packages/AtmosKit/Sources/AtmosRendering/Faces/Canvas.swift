@@ -129,14 +129,13 @@ struct DrawnFace: ClockFace {
     let descriptor: SceneDescriptor
     /// Width and height relative to the display's shorter side.
     let extent: CGSize
-    let hasSecondHand: Bool
     let contentOf: Content
     let drawing: Draw
 
-    init(_ id: String, _ name: String, hasAccent: Bool = true, hasSecondHand: Bool = false, options: [SceneOption], extent: CGSize = CGSize(width: 0.66, height: 0.66), content: @escaping Content, draw: @escaping Draw) {
+    init(_ id: String, _ name: String, hasAccent: Bool = true, options: [SceneOption], extent: CGSize = CGSize(width: 0.66, height: 0.66), content: @escaping Content, draw: @escaping Draw) {
         descriptor = SceneDescriptor(id: id, name: name, options: [FaceOptions.color] + (hasAccent ? [FaceOptions.accent] : []) + GlassMaterial.options
                                      + options + FaceOptions.placement + [FaceOptions.lock])
-        self.extent = extent; self.hasSecondHand = hasSecondHand; contentOf = content; drawing = draw
+        self.extent = extent; contentOf = content; drawing = draw
     }
 
     func content(_ part: ClockPart, at moment: Moment, options: ResolvedOptions) -> [String]? { contentOf(part, moment, options) }

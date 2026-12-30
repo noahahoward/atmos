@@ -1,4 +1,4 @@
-# Clock faces
+# Clock faces and scenes
 
 Faces are original designs covering the kinds of watch face people know, under our own names. Do not copy Apple's
 artwork or names, and do not make faces based on other companies' brands or characters (Nike, Hermès, Snoopy).
@@ -20,9 +20,23 @@ artwork or names, and do not make faces based on other companies' brands or char
 | Rings | Activity Analog (time progress; Macs have no activity data) |
 | Solar | Solar Dial, Solar Analog |
 | Moon | Lunar |
+| Horizon | Solar Graph |
+| Quartet | Meridian |
 
-Still to do as clocks: Solar Graph, Astronomy, Meridian, Wayfinder, Count Up, Playtime, Reflections.
-Still to do, probably as animated backdrops: Flow, Flux, Kaleidoscope, Motion, Palette, Timelapse, Pride and Unity styles.
+Some watch faces are mostly moving pictures, so they are backdrops that work with any clock:
+
+| Atmos scene | Covers |
+|---|---|
+| Ridgeline | Timelapse (a landscape that follows the time of day) |
+| Planet | Astronomy |
+| Silk | Flow |
+| Tide | Flux |
+| Glow | Palette, Unity styles |
+| Threads | Pride styles, with the Spectrum palette |
+| Prism | Kaleidoscope |
+| Orbs | Motion |
+
+Still to do: Wayfinder, Count Up, Playtime, Reflections.
 
 ## Adding a face
 
@@ -30,3 +44,8 @@ Add a `DrawnFace` (or an `analog(...)` for one with hands) in `AtmosRendering/Fa
 Each face has three layers: `under` (dial), `shapes` (what turns to glass) and `over` (second hand, small text).
 `content` must name everything a layer shows, because a layer is redrawn only when its content changes. The tests check
 this for every face, and that every option has a visible effect. Review the look with `atmos-stills <dir> faces`.
+
+## Adding a scene
+
+Add a `ShaderDefinition` in `Scenes/ShaderScenes.swift` and list it in `SceneCatalog`. Palette, motion and night
+dimming come with it. Scenes loop every 6,400 seconds, and the tests fail if the loop has a visible seam.
