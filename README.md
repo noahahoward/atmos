@@ -79,7 +79,7 @@ and the time, unless you choose to show names. macOS may ask for permission agai
 
 Under **Saved Looks**, keep the current scene, clock, widgets and effects under a name. **Change by time of day** then shows them from
 sunrise, sunset or any time, even while Atmos is closed. **Export** makes a file for sharing. It leaves out your photos, videos, pages,
-weather cities and countdown names and dates.
+web addresses other than YouTube videos, weather cities and countdown names and dates.
 
 ### If the menu bar is hard to read
 

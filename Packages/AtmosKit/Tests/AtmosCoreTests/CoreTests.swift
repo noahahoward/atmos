@@ -445,6 +445,20 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(try store.load() == settings)
     }
 
+    @Test func sharedFilesKeepOnlyCleanYouTubeLinks() throws {
+        func shared(_ link: String) throws -> OptionValue? {
+            let look = Look(Composition(backdrop: LayerSettings(sceneID: "own", values: ["source": .text(try #require(MediaReference(link: link)).text)]), clock: nil))
+            let data = try LookFile(sharing: SavedLook(name: "L", look: look)).data()
+            #expect(!String(decoding: data, as: UTF8.self).contains("secret"))
+            return try LookFile.read(data).look.desktop.backdrop.values["source"]
+        }
+        #expect(try shared("https://intranet.example.com/board?token=secret") == nil)
+        #expect(try shared("https://www.youtube.com/watch?v=aqz-KE-bpKQ&t=90s&si=secret&list=secret#secret") == .text("web-link|https://youtu.be/aqz-KE-bpKQ?t=90|YouTube video"))
+        // Files made some other way get the same treatment when read.
+        let foreign = Data(#"{"format":"atmos-look","version":1,"name":"X","look":{"desktop":{"backdrop":{"sceneID":"own","values":{"source":"web-link|https://example.com/track|X"}}}}}"#.utf8)
+        #expect(try LookFile.read(foreign).look.desktop.backdrop.values["source"] == nil)
+    }
+
     @Test func sharedFilesHoldNothingPersonal() throws {
         let widget = WidgetSettings(layer: LayerSettings(sceneID: "weather", values: ["place": .text("Paris|48.85|2.35"), "units": .text("c")]), x: 1, y: 0)
         let clock = LayerSettings(sceneID: "countdown", values: ["title": .text("Sam's surgery"), "target": .text("2031-01-01T00:00:00"), "weight": .number(1)])

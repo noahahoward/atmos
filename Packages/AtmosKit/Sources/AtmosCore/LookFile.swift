@@ -21,17 +21,30 @@ public struct LookFile: Codable, Sendable {
         look = Look(Self.withoutPersonal(saved.look.desktop), lock: saved.look.lock.map(Self.withoutPersonal))
     }
 
-    /// Whether sharing leaves a photo, video or page behind.
+    /// Whether sharing leaves a photo, video, page or web address behind.
     public static func leavesMediaBehind(_ look: Look) -> Bool {
         [look.desktop, look.lock].compactMap { $0 }.contains { composition in
-            guard case .text(let text) = composition.backdrop.values["source"], let media = MediaReference(text) else { return false }
-            return media.kind != .link
+            guard case .text(let text) = composition.backdrop.values["source"], MediaReference(text) != nil else { return false }
+            return shareable(text) == nil
         }
+    }
+
+    /// Only YouTube links travel, cut down to the video. Any other address could hold a key or lead somewhere private.
+    private static func shareable(_ source: String) -> String? {
+        guard let media = MediaReference(source), media.kind == .link, let video = YouTubeVideo(media.place) else { return nil }
+        return MediaReference(link: "https://youtu.be/\(video.id)" + (video.start > 0 ? "?t=\(video.start)" : ""))?.text
     }
 
     private static func withoutPersonal(_ composition: Composition) -> Composition {
         var composition = composition
-        if case .text(let text) = composition.backdrop.values["source"], let media = MediaReference(text), media.kind != .link { composition.backdrop.values["source"] = nil }
+        if let source = composition.backdrop.values["source"] {
+            if case .text(let text) = source { composition.backdrop.values["source"] = shareable(text).map { .text($0) } } else { composition.backdrop.values["source"] = nil }
+        }
+        return withoutPersonalFaces(composition)
+    }
+
+    private static func withoutPersonalFaces(_ composition: Composition) -> Composition {
+        var composition = composition
         // A weather city says where someone lives, and a countdown can name a person.
         for index in composition.widgets.indices { composition.widgets[index].layer.values["place"] = nil }
         composition.clock?.values["title"] = nil

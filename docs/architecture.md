@@ -73,7 +73,8 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
 - **Lightning stays far below three flashes a second**, the limit for photosensitive epilepsy, and a test checks it.
 - **The schedule is worked out from the clock, never stored as a state**, by both the wallpaper and the editor. While it is on, the
   saved look it shows takes the place of the shared look, so editing changes that saved look.
-- **Shared look files hold nothing personal** (`LookFile`): no media, weather cities, or countdown names and dates.
+- **Shared look files hold nothing personal** (`LookFile`): no media, web addresses other than a bare YouTube video, weather
+  cities, or countdown names and dates.
 - **Settings only ever gain optional keys**, so files from older versions keep loading.
 
 ## Known limitations

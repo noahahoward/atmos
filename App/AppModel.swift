@@ -122,19 +122,13 @@ final class AppModel {
             let saved = try LookFile.read(Data(contentsOf: url))
             settings.savedLooks.append(saved)
             scheduleSave()
-            // Someone else chose that address, so say where it leads before it is used.
-            let hosts = Set([saved.look.desktop, saved.look.lock].compactMap { look -> String? in
-                guard case .text(let text) = look?.backdrop.values["source"], let media = MediaReference(text), media.kind == .link else { return nil }
-                return URL(string: media.place)?.host()
-            })
-            if !hosts.isEmpty { problem = "“\(saved.name)” was imported. Using it opens a page from \(hosts.sorted().joined(separator: " and "))." }
         } catch { problem = error.localizedDescription }
     }
 
     func export(_ saved: SavedLook) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(saved.name).\(LookFile.fileExtension)"
-        panel.message = LookFile.leavesMediaBehind(saved.look) ? "Your photo, video or page isn't included, only how it is shown." : "Weather cities, countdown names and dates aren't included."
+        panel.message = LookFile.leavesMediaBehind(saved.look) ? "Your photo, video, page or web address isn't included, only how it is shown." : "Weather cities, countdown names and dates aren't included."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try LookFile(sharing: saved).data().write(to: url, options: .atomic) } catch { problem = "Couldn't export the look: \(error.localizedDescription)" }
     }
