@@ -7,6 +7,7 @@ protocol ShaderDefinition {
     static var name: String { get }
     /// Palette used until the user picks one.
     static var palette: String { get }
+    /// Whether `u.hour` is the hour to light the scene for, rather than the time people read.
     static var followsDaylight: Bool { get }
     static var options: [SceneOption] { get }
     /// Up to four numbers for the shader's `u.p`.
@@ -65,7 +66,7 @@ final class ShaderScene<Definition: ShaderDefinition>: BackdropScene {
         let colors = ScenePalette.colors(options.text("palette")).map { SIMD4(Float($0.red), Float($0.green), Float($0.blue), 1) }
         var uniforms = Uniforms(colors: (colors[0], colors[1], colors[2], colors[3], colors[4]), p: Definition.parameters(options), size: context.size,
                                 t: Float(loop * 256), phase: Float((loop * SceneLoop.turns).truncatingRemainder(dividingBy: 1) * 2 * .pi),
-                                hour: Float(hour), brightness: Float(brightness))
+                                hour: Float(Definition.followsDaylight ? hour : context.localHour), brightness: Float(brightness))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)

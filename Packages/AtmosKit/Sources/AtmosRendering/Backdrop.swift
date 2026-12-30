@@ -4,6 +4,8 @@ import Metal
 public struct FrameContext {
     public var size: SIMD2<Float>
     public var daylight: DaylightClock
+    /// The time of day as people read it, 0 up to 24.
+    public var localHour: Double
     /// Seconds of visible animation. Does not advance while paused, so motion never jumps.
     public var motion: Double
 }

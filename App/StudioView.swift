@@ -28,7 +28,7 @@ struct StudioView: View {
 
     private var previewControls: some View {
         HStack(spacing: 14) {
-            Slider(value: Binding(get: { isScrubbing ? hour : DaylightClock(date: Date()).hour }, set: { hour = $0; isScrubbing = true }), in: 0...23.99) { Text("Preview time of day") }
+            Slider(value: Binding(get: { isScrubbing ? hour : DaylightClock.localHour(of: Date()) }, set: { hour = $0; isScrubbing = true }), in: 0...23.99) { Text("Preview time of day") }
                 .labelsHidden().frame(maxWidth: 220)
             Button("Now") { isScrubbing = false }.disabled(!isScrubbing)
             Button(showsInspector ? "Hide Controls" : "Show Controls", systemImage: "sidebar.trailing") {

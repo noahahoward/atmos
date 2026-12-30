@@ -218,3 +218,41 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(CFPreferencesCopyAppValue(SystemClock.key as CFString, domain as CFString) == nil)
     }
 }
+
+@Suite struct SunTimesTests {
+    private func sun(_ zone: String, _ day: String) throws -> SunTimes {
+        let zone = try #require(TimeZone(identifier: zone))
+        return SunTimes(on: try Date("\(day)T12:00:00Z", strategy: .iso8601), in: zone)
+    }
+    private func hour(_ hours: Double, _ minutes: Double) -> Double { hours + minutes / 60 }
+
+    /// Published times, to within five minutes.
+    @Test(arguments: [
+        ("America/New_York", "2026-12-30", 7.0, 20.0, 16.0, 38.0), ("Europe/London", "2026-06-21", 4, 43, 21, 21),
+        ("Australia/Sydney", "2026-12-21", 5, 41, 20, 5), ("Asia/Singapore", "2026-03-20", 7, 8, 19, 15),
+    ]) func matchesPublishedTimes(zone: String, day: String, riseHour: Double, riseMinute: Double, setHour: Double, setMinute: Double) throws {
+        let sun = try sun(zone, day)
+        #expect(abs(sun.sunrise - hour(riseHour, riseMinute)) < 5.0 / 60, "sunrise \(sun.sunrise)")
+        #expect(abs(sun.sunset - hour(setHour, setMinute)) < 5.0 / 60, "sunset \(sun.sunset)")
+    }
+    @Test func polarDaysAndNightsStillWork() throws {
+        #expect(try sun("Arctic/Longyearbyen", "2026-06-21").dayLength == 23.5)
+        #expect(try sun("Arctic/Longyearbyen", "2026-12-21").dayLength == 0.5)
+    }
+    @Test func unknownPlacesUseTypicalTimes() throws { #expect(try sun("GMT", "2026-06-21") == .typical) }
+
+    @Test func sceneDayFitsTheRealDay() {
+        let sun = SunTimes(sunrise: 8, dayLength: 9)  // Sets at 17:00.
+        #expect(abs(DaylightClock(localHour: 8, sun: sun).hour - 6) < 1e-9)
+        #expect(abs(DaylightClock(localHour: 12.5, sun: sun).hour - 12.5) < 1e-9)
+        #expect(abs(DaylightClock(localHour: 17, sun: sun).hour - 19) < 1e-9)
+        #expect(DaylightClock(localHour: 16.99, sun: sun).isDay)
+        #expect(!DaylightClock(localHour: 7.99, sun: sun).isDay)
+        #expect(abs(DaylightClock(localHour: 0.5, sun: sun).arc - 0.5) < 1e-9)
+    }
+    @Test func sunsetAfterMidnightIsHandled() {
+        let sun = SunTimes(sunrise: 3, dayLength: 21.5)
+        #expect(sun.sunset == 0.5)
+        #expect(sun.isDay(hour: 0.2) && !sun.isDay(hour: 1))
+    }
+}

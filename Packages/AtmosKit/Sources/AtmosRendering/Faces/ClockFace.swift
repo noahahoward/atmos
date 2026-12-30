@@ -39,6 +39,8 @@ struct Moment {
     // Hand positions in turns, clockwise from the top.
     var hourTurn: Double { (Double(hour % 12) + Double(minute) / 60) / 12 }
     var dayTurn: Double { (Double(hour) + Double(minute) / 60) / 24 }
+    var sun: SunTimes { SunTimes(on: date) }
+    var isDay: Bool { sun.isDay(hour: dayTurn * 24) }
     var minuteTurn: Double { Double(minute) / 60 }
     var secondTurn: Double { Double(second) / 60 }
 

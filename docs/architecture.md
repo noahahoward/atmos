@@ -49,7 +49,8 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
 
 ## Known limitations
 
-- Sunrise and sunset are fixed at 06:00 and 19:00. Real times need the user's location.
+- Sunrise and sunset are for the time zone's main city, from macOS's own time zone list, so that Atmos need not ask for a
+  location. They can be off by half an hour, or more in very wide time zones.
 - `CVDisplayLink` is deprecated, but its replacements need a window or screen object. Energy use at full rate is not measured.
 - The compiler gives two actor-isolation warnings for `AVSampleBufferDisplayLayer`, which is used off the main thread.
 - No HTML scenes, community scenes, or desktop-window fallback yet.

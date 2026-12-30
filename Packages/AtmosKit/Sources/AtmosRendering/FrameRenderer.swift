@@ -66,7 +66,7 @@ public final class FrameRenderer {
             try clock.place($0, date: date, size: size, trailingInset: clockTrailingInset, in: buffer)
         }
         var encoder = try Self.beginPass(on: target, keeping: false, in: buffer)
-        backdrop.encode(into: encoder, context: FrameContext(size: size, daylight: DaylightClock(date: date), motion: motion),
+        backdrop.encode(into: encoder, context: FrameContext(size: size, daylight: DaylightClock(date: date), localHour: DaylightClock.localHour(of: date), motion: motion),
                         options: type.descriptor.resolve(composition.backdrop.values))
         if let placed { clock.drawUnder(placed, into: encoder) }
         if placed?.isGlass == true {

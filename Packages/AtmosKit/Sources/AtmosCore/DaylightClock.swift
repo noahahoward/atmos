@@ -1,16 +1,28 @@
 import Foundation
 
-/// Sun and moon position for a local hour.
-/// Uses a fixed 06:00 sunrise and 19:00 sunset; real solar times need the user's location.
+/// The hour a scene should light itself for.
+///
+/// Scenes are designed for a day that runs from 06:00 to 19:00. The real day is stretched to fit, so that a scene's dawn
+/// and dusk happen when the sun really rises and sets.
 public struct DaylightClock: Hashable, Sendable {
-    public static let sunrise = 6.0, sunset = 19.0
+    private static let sunrise = 6.0, sunset = 19.0
+    /// In the scene's day. Use the date for the time people read.
     public let hour: Double
 
-    public init(hour: Double) { self.hour = (hour.truncatingRemainder(dividingBy: 24) + 24).truncatingRemainder(dividingBy: 24) }
+    public init(hour: Double) { self.hour = SunTimes.wrapped(hour) }
 
-    public init(date: Date, calendar: Calendar = .current) {
+    /// - Parameter localHour: the real time of day.
+    public init(localHour: Double, sun: SunTimes) {
+        let since = sun.hoursSinceSunrise(localHour), length = Self.sunset - Self.sunrise
+        self.init(hour: since < sun.dayLength ? Self.sunrise + since / sun.dayLength * length
+                                              : Self.sunset + (since - sun.dayLength) / sun.nightLength * (24 - length))
+    }
+
+    public init(date: Date) { self.init(localHour: Self.localHour(of: date), sun: SunTimes(on: date)) }
+
+    public static func localHour(of date: Date, calendar: Calendar = .current) -> Double {
         let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
-        self.init(hour: Double(parts.hour ?? 0) + Double(parts.minute ?? 0) / 60 + Double(parts.second ?? 0) / 3600)
+        return Double(parts.hour ?? 0) + Double(parts.minute ?? 0) / 60 + Double(parts.second ?? 0) / 3600
     }
 
     public var isDay: Bool { (Self.sunrise..<Self.sunset).contains(hour) }

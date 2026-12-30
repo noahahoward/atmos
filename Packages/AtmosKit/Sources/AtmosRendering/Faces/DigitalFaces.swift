@@ -96,7 +96,7 @@ enum DigitalFaces {
     /// A 24-hour dial with noon at the top, where the sun's place on the ring is the time.
     static let solar = DrawnFace("solar", "Solar", options: [FaceOptions.format, FaceOptions.plate(true)]) { part, moment, options in
         switch part {
-        case .under: ["\(moment.hour):\(moment.minute)"]
+        case .under: ["\(moment.dayOfYear) \(moment.hour):\(moment.minute)"]
         case .shapes: [moment.time(options)]
         case .over: ["\(moment.dayOfYear)"]
         }
@@ -105,7 +105,7 @@ enum DigitalFaces {
         case .under:
             canvas.plate(options)
             // Midnight is at the bottom, so shift every hour by half a turn.
-            let rise = DaylightClock.sunrise / 24 + 0.5, set = DaylightClock.sunset / 24 + 0.5, now = moment.dayTurn + 0.5
+            let sun = moment.sun, rise = sun.sunrise / 24 + 0.5, set = rise + sun.dayLength / 24, now = moment.dayTurn + 0.5
             canvas.arc(from: 0, to: 1, at: 0.80, width: 0.075, CGColor(srgbRed: 0.22, green: 0.30, blue: 0.52, alpha: 0.75))
             canvas.arc(from: rise, to: set, at: 0.80, width: 0.075, canvas.accent.cg(0.9), cap: .round)
             for hour in 0..<24 {
@@ -113,7 +113,7 @@ enum DigitalFaces {
                 if hour % 6 == 0 { canvas.text("\(hour)", at: canvas.point(turn, 0.93), size: canvas.radius * 0.075, weight: .semibold, face: "rounded", canvas.ink.cg(0.9)) }
                 else { canvas.line(turn, from: 0.915, to: 0.945, width: 0.008, canvas.ink.cg(0.5)) }
             }
-            let isDay = DaylightClock(date: moment.date).isDay, spot = canvas.point(now, 0.80)
+            let isDay = moment.isDay, spot = canvas.point(now, 0.80)
             canvas.disc(spot, canvas.radius * 0.105, isDay ? canvas.accent.cg(0.35) : canvas.ink.cg(0.22))
             canvas.disc(spot, canvas.radius * 0.068, isDay ? CGColor(srgbRed: 1, green: 0.97, blue: 0.86, alpha: 1) : canvas.ink.cg())
         case .shapes:
@@ -128,7 +128,7 @@ enum DigitalFaces {
     static let horizon = DrawnFace("horizon", "Horizon", options: [FaceOptions.typeface("sans"), bold(0.375), FaceOptions.format],
                                    extent: CGSize(width: 1.0, height: 0.56)) { part, moment, options in
         switch part {
-        case .under: ["\(moment.hour):\(moment.minute)"]
+        case .under: ["\(moment.dayOfYear) \(moment.hour):\(moment.minute)"]
         case .shapes: [moment.time(options)]
         case .over: ["\(moment.dayOfYear)"]
         }
@@ -136,10 +136,11 @@ enum DigitalFaces {
         let box = canvas.bounds, face = options.text("typeface"), top = box.maxY - box.height * 0.17
         switch part {
         case .under:
-            let noon = (DaylightClock.sunrise + DaylightClock.sunset) / 2, level = cos((DaylightClock.sunset - noon) / 24 * 2 * .pi)
-            let base = box.minY + box.height * 0.27, reach = box.height * 0.27
-            func spot(_ turn: Double) -> CGPoint { CGPoint(x: box.minX + box.width * turn, y: base + (cos((turn * 24 - noon) / 24 * 2 * .pi) - level) * reach) }
-            let now = moment.dayTurn, isDay = DaylightClock(date: moment.date).isDay
+            let sun = moment.sun, noon = sun.sunrise + sun.dayLength / 2, level = cos(sun.dayLength / 48 * 2 * .pi)
+            // The curve keeps its place; the horizon moves up and down with the length of the day.
+            let middle = box.minY + box.height * 0.29, reach = box.height * 0.22, base = middle + level * reach
+            func spot(_ turn: Double) -> CGPoint { CGPoint(x: box.minX + box.width * turn, y: middle + cos((turn * 24 - noon) / 24 * 2 * .pi) * reach) }
+            let now = moment.dayTurn, isDay = moment.isDay
             func curve(_ from: Double, _ to: Double, _ color: CGColor, _ width: CGFloat) {
                 guard to > from else { return }
                 canvas.context.addLines(between: (0...160).map { spot(from + (to - from) * Double($0) / 160) })
@@ -155,8 +156,8 @@ enum DigitalFaces {
             canvas.context.addLine(to: CGPoint(x: box.maxX, y: base))
             canvas.context.strokePath()
             curve(0, 1, canvas.ink.cg(0.45), box.height * 0.013)
-            let rise = DaylightClock.sunrise / 24, set = DaylightClock.sunset / 24
-            curve(rise, min(max(now, rise), set), canvas.accent.cg(), box.height * 0.022)
+            let rise = sun.sunrise / 24, set = rise + sun.dayLength / 24
+            curve(rise, min(max(now, rise), set, 1), canvas.accent.cg(), box.height * 0.022)
             canvas.disc(spot(now), box.height * 0.060, isDay ? canvas.accent.cg(0.35) : canvas.ink.cg(0.22))
             canvas.disc(spot(now), box.height * 0.036, isDay ? CGColor(srgbRed: 1, green: 0.97, blue: 0.86, alpha: 1) : canvas.ink.cg())
         case .shapes:

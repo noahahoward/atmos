@@ -200,12 +200,11 @@ enum AnalogFaces {
         label(left, "WEEK", "\(moment.week)")
         label(right, moment.text(.dateTime.weekday(.abbreviated)).uppercased(), "\(moment.day)")
         // Hours until the light changes.
-        let clock = DaylightClock(hour: moment.dayTurn * 24), next = clock.isDay ? DaylightClock.sunset : DaylightClock.sunrise
-        let wait = (next - clock.hour + 24).truncatingRemainder(dividingBy: 24), whole = Int((wait * 60).rounded())
-        let span = clock.isDay ? DaylightClock.sunset - DaylightClock.sunrise : 24 - DaylightClock.sunset + DaylightClock.sunrise
+        let sun = moment.sun, isDay = moment.isDay, since = sun.hoursSinceSunrise(moment.dayTurn * 24)
+        let wait = (isDay ? sun.dayLength : 24) - since, whole = Int((wait * 60).rounded()), span = isDay ? sun.dayLength : sun.nightLength
         bottom.arc(from: 0, to: 1, at: 0.98, width: 0.12, canvas.ink.cg(0.18))
         bottom.arc(from: 0, to: min(max(wait / span, 0.01), 1), at: 0.98, width: 0.12, canvas.accent.cg(), cap: .round)
-        label(bottom, clock.isDay ? "SUNSET" : "SUNRISE", String(format: "%d:%02d", whole / 60, whole % 60))
+        label(bottom, isDay ? "SUNSET" : "SUNRISE", String(format: "%d:%02d", whole / 60, whole % 60))
     }
 
     /// Separate dials for hours, minutes and seconds, like a clockmaker's reference clock.
