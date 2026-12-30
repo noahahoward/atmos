@@ -20,14 +20,18 @@ public final class FrameRenderer {
     private static let pixelFormat = MTLPixelFormat.bgra8Unorm
     private let device: any MTLDevice
     private let commands: any MTLCommandQueue
-    private let clock: ClockLayer
+    private let pipelines: FacePipelines
+    private let clock: FaceLayer
+    private var widgets: [UUID: FaceLayer] = [:]
     private let backdrops: BackdropPool
     private let overlayPipeline: any MTLRenderPipelineState
     private var textures: CVMetalTextureCache?
     public var composition: Composition
-    /// Pixels at the right edge the clock keeps clear of, for controls floating over a preview.
+    /// Pixels at the right edge the clock and widgets keep clear of, for controls floating over a preview.
     public var clockTrailingInset: Float = 0
     public var clockRedrawCount: Int { clock.redrawCount }
+    /// Where widgets get facts about this Mac.
+    var readings: @Sendable () -> SystemReadings = { SystemReadings.latest() }
 
     public init(composition: Composition, backdrops: BackdropPool = BackdropPool()) throws {
         guard let device = MTLCreateSystemDefaultDevice(), let commands = device.makeCommandQueue() else { throw RenderingError.noMetalDevice }
@@ -35,7 +39,8 @@ public final class FrameRenderer {
         self.commands = commands
         self.composition = composition
         self.backdrops = backdrops
-        clock = try ClockLayer(device: device, pixelFormat: Self.pixelFormat)
+        pipelines = try FaceLayer.makePipelines(device: device, pixelFormat: Self.pixelFormat)
+        clock = FaceLayer(device: device, pipelines: pipelines)
         overlayPipeline = try makePipeline(device: device, source: """
         fragment float4 overlay(float4 position [[position]], constant float &opacity [[buffer(0)]], texture2d<float> image [[texture(0)]]) {
             return float4(image.read(uint2(position.xy)).rgb, 1) * opacity;
@@ -44,9 +49,13 @@ public final class FrameRenderer {
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &textures) == kCVReturnSuccess else { throw RenderingError.resourceCreationFailed("texture cache") }
     }
 
-    /// Draws the parts of the clock that change by `date` ahead of time.
-    public func prepareClock(for date: Date, width: Int, height: Int) {
-        if let settings = composition.clock { clock.prepare(settings, date: date, size: SIMD2(Float(width), Float(height))) }
+    /// Draws the parts of the clock and widgets that change by `date` ahead of time.
+    public func prepareFaces(for date: Date, width: Int, height: Int) {
+        let size = SIMD2(Float(width), Float(height)), readings = readings()
+        if let settings = composition.clock { clock.prepare(SceneCatalog.clockFace(settings.sceneID), settings, date: date, readings: readings, size: size) }
+        for widget in composition.widgets {
+            if let face = SceneCatalog.widget(widget.layer.sceneID) { widgets[widget.id]?.prepare(face, widget.layer, date: date, readings: readings, size: size) }
+        }
     }
 
     /// - Parameter overlay: an image of the same size to lay on top, for fading between two looks.
@@ -62,20 +71,18 @@ public final class FrameRenderer {
         else { throw RenderingError.resourceCreationFailed("frame target") }
         defer { CVMetalTextureCacheFlush(textures!, 0) }
         let size = SIMD2(Float(width), Float(height))
-        var placed = try composition.clock.map {
-            try clock.place($0, date: date, size: size, trailingInset: clockTrailingInset, in: buffer)
-        }
+        var faces = try placeFaces(date: date, size: size, in: buffer)
         var encoder = try Self.beginPass(on: target, keeping: false, in: buffer)
         backdrop.encode(into: encoder, context: FrameContext(size: size, daylight: DaylightClock(date: date), localHour: DaylightClock.localHour(of: date), motion: motion),
                         options: type.descriptor.resolve(composition.backdrop.values))
-        if let placed { clock.drawUnder(placed, into: encoder) }
-        if placed?.isGlass == true {
+        for face in faces { face.layer.drawUnder(face.placed, into: encoder) }
+        if faces.contains(where: \.placed.isGlass) {
             // Glass needs everything beneath it finished to look through.
             encoder.endEncoding()
-            try clock.captureBackground(for: &placed!, target: target, in: buffer)
+            for index in faces.indices where faces[index].placed.isGlass { try faces[index].layer.captureBackground(for: &faces[index].placed, target: target, in: buffer) }
             encoder = try Self.beginPass(on: target, keeping: true, in: buffer)
         }
-        if let placed { clock.draw(placed, into: encoder) }
+        for face in faces { face.layer.draw(face.placed, into: encoder) }
         if var opacity = overlay?.opacity, let wrappedOverlay {
             encoder.setRenderPipelineState(overlayPipeline)
             encoder.setFragmentBytes(&opacity, length: 4, index: 0)
@@ -90,6 +97,25 @@ public final class FrameRenderer {
         guard completion == nil else { return }
         buffer.waitUntilCompleted()
         if let error = buffer.error { throw error }
+    }
+
+    /// The clock, then the widgets, bottom to top.
+    private func placeFaces(date: Date, size: SIMD2<Float>, in buffer: any MTLCommandBuffer) throws -> [(layer: FaceLayer, placed: FaceLayer.Placed)] {
+        let readings = readings()
+        var faces: [(layer: FaceLayer, placed: FaceLayer.Placed)] = []
+        if let settings = composition.clock {
+            faces.append((clock, try clock.place(SceneCatalog.clockFace(settings.sceneID), settings, at: .named(trailingInset: clockTrailingInset),
+                                                 date: date, readings: readings, size: size, in: buffer)))
+        }
+        if widgets.count > composition.widgets.count { widgets = widgets.filter { id, _ in composition.widgets.contains { $0.id == id } } }
+        for widget in composition.widgets {
+            guard let face = SceneCatalog.widget(widget.layer.sceneID),
+                  let frame = WidgetLayout.frame(of: widget, in: CGSize(width: Double(size.x), height: Double(size.y)), trailingInset: CGFloat(clockTrailingInset)) else { continue }
+            let layer = widgets[widget.id] ?? FaceLayer(device: device, pipelines: pipelines)
+            widgets[widget.id] = layer
+            faces.append((layer, try layer.place(face, widget.layer, at: .frame(frame), date: date, readings: readings, size: size, in: buffer)))
+        }
+        return faces
     }
 
     private func wrap(_ pixels: CVPixelBuffer) throws -> CVMetalTexture {

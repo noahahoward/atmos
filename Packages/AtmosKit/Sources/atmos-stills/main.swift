@@ -1,5 +1,5 @@
-// Renders stills for visual review, or times drawing with your saved scene and a glass clock with seconds.
-// usage: atmos-stills <output dir> [faces|scenes]
+// Renders stills for visual review, or times drawing with your saved scene a glass clock with seconds, and every widget.
+// usage: atmos-stills <output dir> [faces|scenes|widgets]
 //        atmos-stills pace <width> <height>
 import AtmosCore
 import AtmosRendering
@@ -14,6 +14,7 @@ if path == "pace" {
     let settings = try SettingsStore.standard.load() ?? AtmosSettings()
     var look = settings.look(forDisplay: nil).desktop
     look.clock = LayerSettings(sceneID: "numeral", values: ["material": .text("glass"), "seconds": .bool(true)])
+    look.widgets = SceneCatalog.widgets.enumerated().map { WidgetSettings(layer: LayerSettings(sceneID: $1.id), x: Double($0 % 2), y: Double($0 / 2)) }
     let surface = try WallpaperSurface(look: Look(look), size: CGSize(width: size[0], height: size[1]), scale: 1)
     Thread.sleep(forTimeInterval: 1)
     for _ in 0..<6 {
@@ -27,9 +28,10 @@ if path == "pace" {
 let output = URL(filePath: path)
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
-func write(_ name: String, hour: Double, backdrop: [String: OptionValue] = [:], clock: [String: OptionValue] = [:], scale: Int = 1, face: String = "numeral", scene: String = "ridgeline") throws {
+func write(_ name: String, hour: Double, backdrop: [String: OptionValue] = [:], clock: [String: OptionValue] = [:], scale: Int = 1, face: String = "numeral", scene: String = "ridgeline",
+           widgets: [WidgetSettings] = []) throws {
     let date = Calendar.current.startOfDay(for: Date()).addingTimeInterval(hour * 3600)
-    let composition = Composition(backdrop: LayerSettings(sceneID: scene, values: backdrop), clock: LayerSettings(sceneID: face, values: clock))
+    let composition = Composition(backdrop: LayerSettings(sceneID: scene, values: backdrop), clock: LayerSettings(sceneID: face, values: clock), widgets: widgets)
     let image = try FrameRenderer.image(of: composition, width: 1512 * scale, height: 982 * scale, date: date, motion: 40)
     let url = output.appending(path: "\(name).png")
     guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { throw CocoaError(.fileWriteUnknown) }
@@ -47,6 +49,19 @@ if CommandLine.arguments.dropFirst(2).first == "faces" {
 if CommandLine.arguments.dropFirst(2).first == "scenes" {
     for scene in SceneCatalog.backdrops {
         for (name, hour) in [("morning", 7.2), ("noon", 12.6), ("night", 22.4)] { try write("scene-\(scene.id)-\(name)", hour: hour, scene: scene.id) }
+    }
+    exit(0)
+}
+if CommandLine.arguments.dropFirst(2).first == "widgets" {
+    let looks: [(String, [String: OptionValue])] = [
+        ("glass", [:]), ("solid", ["material": .text("solid")]), ("dark-text", ["color": .text("#10151C")]),
+    ]
+    for (name, values) in looks {
+        let widgets = SceneCatalog.widgets.enumerated().map { index, widget in
+            WidgetSettings(layer: LayerSettings(sceneID: widget.id, values: values.merging(["scale": .number(1.6)]) { $1 }), x: [0, 1, 0, 1][index % 4], y: index < 2 ? 0 : 1)
+        }
+        try write("widgets-\(name)-day", hour: 12.6, scale: 2, widgets: widgets)
+        try write("widgets-\(name)-night", hour: 22.4, clock: ["material": .text("glass")], scale: 2, scene: "silk", widgets: widgets)
     }
     exit(0)
 }

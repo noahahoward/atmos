@@ -6,11 +6,39 @@ public struct LayerSettings: Codable, Hashable, Sendable {
     public init(sceneID: String, values: [String: OptionValue] = [:]) { self.sceneID = sceneID; self.values = values }
 }
 
+/// One widget and its place.
+public struct WidgetSettings: Codable, Hashable, Sendable, Identifiable {
+    public let id: UUID
+    public var layer: LayerSettings
+    /// 0 is against the left or top margin and 1 against the right or bottom one, on a display of any shape.
+    public var x: Double, y: Double
+
+    public init(id: UUID = UUID(), layer: LayerSettings, x: Double, y: Double) { self.id = id; self.layer = layer; self.x = Self.usable(x); self.y = Self.usable(y) }
+
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try values.decode(UUID.self, forKey: .id), layer: try values.decode(LayerSettings.self, forKey: .layer),
+                  x: try values.decode(Double.self, forKey: .x), y: try values.decode(Double.self, forKey: .y))
+    }
+
+    private static func usable(_ share: Double) -> Double { share.isFinite ? min(max(share, 0), 1) : 0.5 }
+}
+
 /// What one display shows.
 public struct Composition: Codable, Hashable, Sendable {
     public var backdrop: LayerSettings
     public var clock: LayerSettings?
-    public init(backdrop: LayerSettings, clock: LayerSettings?) { self.backdrop = backdrop; self.clock = clock }
+    /// Bottom to top.
+    public var widgets: [WidgetSettings]
+    public init(backdrop: LayerSettings, clock: LayerSettings?, widgets: [WidgetSettings] = []) { self.backdrop = backdrop; self.clock = clock; self.widgets = widgets }
+
+    /// Widgets arrived after version 0.2.0.
+    public init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        backdrop = try values.decode(LayerSettings.self, forKey: .backdrop)
+        clock = try values.decodeIfPresent(LayerSettings.self, forKey: .clock)
+        widgets = try values.decodeIfPresent([WidgetSettings].self, forKey: .widgets) ?? []
+    }
 
     public static let standard = Composition(backdrop: LayerSettings(sceneID: "ridgeline"), clock: LayerSettings(sceneID: "numeral"))
 }

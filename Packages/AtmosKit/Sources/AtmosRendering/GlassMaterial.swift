@@ -7,11 +7,12 @@ import MetalPerformanceShaders
 /// macOS's own Liquid Glass needs a window to sample. The wallpaper has none, so this draws the effect itself.
 final class GlassMaterial {
     /// Options for any clock face whose shapes can be glass.
-    static let options = [
-        SceneOption("material", "Material", .choice([.init("solid", "Solid"), .init("glass", "Liquid Glass")]), default: .text("solid")),
+    static let options = options(startingAs: "solid")
+    static func options(startingAs material: String) -> [SceneOption] { [
+        SceneOption("material", "Material", .choice([.init("solid", "Solid"), .init("glass", "Liquid Glass")]), default: .text(material)),
         SceneOption("frost", "Frost", .range(0...1), default: .number(0.3), shownWhen: .init("material", .text("glass"))),
         SceneOption("depth", "Depth", .range(0...1), default: .number(0.6), shownWhen: .init("material", .text("glass"))),
-    ]
+    ] }
     static func isOn(_ options: ResolvedOptions) -> Bool { options.text("material") == "glass" }
 
     /// A shape's outline, prepared once and reused until the shape changes.
@@ -41,10 +42,14 @@ final class GlassMaterial {
     private var small: (any MTLTexture)?
     private var soft: (any MTLTexture)?
 
-    init(device: any MTLDevice, pixelFormat: MTLPixelFormat) throws {
+    static func makePipeline(device: any MTLDevice, pixelFormat: MTLPixelFormat) throws -> any MTLRenderPipelineState {
+        try AtmosRendering.makePipeline(device: device, source: shader, fragment: "glass", pixelFormat: pixelFormat, blended: true)
+    }
+
+    init(device: any MTLDevice, pipeline: any MTLRenderPipelineState) {
         self.device = device
         shrink = MPSImageBilinearScale(device: device)
-        pipeline = try makePipeline(device: device, source: Self.shader, fragment: "glass", pixelFormat: pixelFormat, blended: true)
+        self.pipeline = pipeline
     }
 
     /// `outside` is 1 beyond the shape's edge and 0 within it.

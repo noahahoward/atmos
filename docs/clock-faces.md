@@ -47,6 +47,11 @@ Each face has three layers: `under` (dial), `shapes` (what turns to glass) and `
 `content` must name everything a layer shows, because a layer is redrawn only when its content changes. The tests check
 this for every face, and that every option has a visible effect. Review the look with `atmos-stills <dir> faces`.
 
+## Adding a widget
+
+Add a `Widget` in `Widgets/Widgets.swift` and list it in `all`. The panel, its material and its size come for free.
+`content` must name everything that is drawn. Review the look with `atmos-stills <dir> widgets`.
+
 ## Adding a scene
 
 Add a `ShaderDefinition` in `Scenes/ShaderScenes.swift` and list it in `SceneCatalog`. Palette, motion and night

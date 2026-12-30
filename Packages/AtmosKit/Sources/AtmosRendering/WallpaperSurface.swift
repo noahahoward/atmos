@@ -260,7 +260,7 @@ public final class WallpaperSurface: @unchecked Sendable {
         let second = date.timeIntervalSince1970.rounded(.down)
         if second != preparedSecond {
             preparedSecond = second
-            main.prepareClock(for: Date(timeIntervalSince1970: second + 1), width: pixelSize.width, height: pixelSize.height)
+            main.prepareFaces(for: Date(timeIntervalSince1970: second + 1), width: pixelSize.width, height: pixelSize.height)
         }
     }
 

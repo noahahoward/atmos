@@ -9,6 +9,7 @@ struct StudioView: View {
 
     var body: some View {
         ScenePreview(look: model.look, quality: model.quality, isLocked: model.editsLockScreen, hour: isScrubbing ? hour : nil, trailingInset: coveredWidth)
+            .overlay { WidgetHandles(model: model, trailingInset: coveredWidth) }
             .overlay(alignment: .bottom) { previewControls.padding(16).padding(.trailing, coveredWidth) }
             .overlay(alignment: .trailing) {
                 if showsInspector {
@@ -113,6 +114,7 @@ struct StudioView: View {
                     }
                 }
             }
+            WidgetSection(model: model)
             Section("Quality on All Displays") {
                 Picker("Frame rate", selection: $model.quality.frameRate) {
                     Text("Full (\(model.fastestRate) fps)").tag(Int?.none)

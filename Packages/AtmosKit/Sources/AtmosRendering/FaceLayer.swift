@@ -4,8 +4,22 @@ import Metal
 import MetalPerformanceShaders
 import os
 
-/// Keeps each layer of the clock as a texture and draws them over the backdrop.
-final class ClockLayer {
+/// Shaders shared by every clock and widget.
+struct FacePipelines {
+    fileprivate let ink: any MTLRenderPipelineState, glass: any MTLRenderPipelineState
+    /// Separate from the frame's own queue, so frames need not wait for work done early.
+    fileprivate let earlyCommands: any MTLCommandQueue
+}
+
+/// Where a face goes on the display.
+enum FacePlacement {
+    /// A choice of the face's own `position` option, keeping clear of some pixels at the right edge.
+    case named(trailingInset: Float)
+    case frame(CGRect)
+}
+
+/// Keeps each part of a clock or widget as a texture and draws them over the backdrop.
+final class FaceLayer {
     fileprivate struct Key: Hashable { let sceneID: String, content: [String]?, options: ResolvedOptions, reference: Int, width: Int, height: Int }
     /// A layer drawn by Core Graphics. `outside`, only made for glass, marks every pixel beyond the shape's edge.
     private struct Raster { let ink: any MTLTexture, outside: (any MTLTexture)? }
@@ -13,9 +27,7 @@ final class ClockLayer {
     fileprivate struct Layer: @unchecked Sendable { let key: Key, ink: (any MTLTexture)?, blurred: (any MTLTexture)?, shape: GlassMaterial.Shape? }
 
     private let device: any MTLDevice
-    /// Separate from the frame's own queue, so frames need not wait for work done early.
-    private let earlyCommands: any MTLCommandQueue
-    private let pipeline: any MTLRenderPipelineState
+    private let pipelines: FacePipelines
     private let glass: GlassMaterial
     private var layers: [ClockPart: Layer] = [:]
     /// Layers for the coming second, drawn early because Core Graphics can take longer than a frame.
@@ -25,12 +37,15 @@ final class ClockLayer {
     /// How many times any layer had to be drawn again.
     private(set) var redrawCount = 0
 
-    init(device: any MTLDevice, pixelFormat: MTLPixelFormat) throws {
+    init(device: any MTLDevice, pipelines: FacePipelines) {
         self.device = device
+        self.pipelines = pipelines
+        glass = GlassMaterial(device: device, pipeline: pipelines.glass)
+    }
+
+    static func makePipelines(device: any MTLDevice, pixelFormat: MTLPixelFormat) throws -> FacePipelines {
         guard let earlyCommands = device.makeCommandQueue() else { throw RenderingError.resourceCreationFailed("clock queue") }
-        self.earlyCommands = earlyCommands
-        glass = try GlassMaterial(device: device, pixelFormat: pixelFormat)
-        pipeline = try makePipeline(device: device, source: """
+        let ink = try makePipeline(device: device, source: """
         fragment float4 clockFace(float4 position [[position]], constant float4 &frame [[buffer(0)]],
                                   constant float4 &halo [[buffer(1)]],
                                   texture2d<float> face [[texture(0)]], texture2d<float> blurred [[texture(1)]]) {
@@ -41,38 +56,42 @@ final class ClockLayer {
             return ink + float4(halo.rgb * shade, shade);
         }
         """, fragment: "clockFace", pixelFormat: pixelFormat, blended: true)
+        return FacePipelines(ink: ink, glass: try GlassMaterial.makePipeline(device: device, pixelFormat: pixelFormat), earlyCommands: earlyCommands)
     }
 
-    /// A clock ready to draw at a place on screen.
+    /// A clock or widget ready to draw at a place on screen.
     struct Placed {
-        fileprivate let layers: [ClockPart: Layer], look: GlassMaterial.Look
+        fileprivate let layers: [ClockPart: Layer], look: GlassMaterial.Look, halo: SIMD4<Float>
         fileprivate let frame: SIMD4<Float>
         fileprivate var region = SIMD4<Float>()
         var isGlass: Bool { layers[.shapes]?.shape != nil }
     }
 
     /// Updates the layers that changed. Call before any render pass begins.
-    /// - Parameter trailingInset: pixels at the right edge the clock must keep clear of.
-    func place(_ settings: LayerSettings, date: Date, size: SIMD2<Float>, trailingInset: Float, in buffer: any MTLCommandBuffer) throws -> Placed {
-        let plan = Self.plan(settings, date: date, size: size), options = plan.options, reference = plan.reference
+    func place(_ face: any ClockFace, _ settings: LayerSettings, at place: FacePlacement, date: Date, readings: SystemReadings, size: SIMD2<Float>,
+               in buffer: any MTLCommandBuffer) throws -> Placed {
+        let plan = Self.plan(face, settings, date: date, readings: readings, size: size), options = plan.options, reference = plan.reference
         for (part, key) in plan.keys where key != layers[part]?.key {
             if let ready = upcoming.withLock({ $0[part] }), ready.key == key { layers[part] = ready } else {
                 layers[part] = try Self.makeLayer(part, key, plan, on: device, in: buffer)
             }
             if key.content != nil { redrawCount += 1 }
         }
-        let frame = Self.frame(of: SIMD2(Float(plan.width), Float(plan.height)), position: options.text("position"),
-                               in: SIMD2(max(size.x - trailingInset, 1), size.y), reference: reference)
-        let look = GlassMaterial.Look(tint: options.color("color"), frost: options.number("frost"), depth: options.number("depth"), reference: reference)
-        return Placed(layers: layers, look: look, frame: frame)
+        let frame = switch place {
+        case .named(let inset):
+            Self.frame(of: SIMD2(Float(plan.width), Float(plan.height)), position: options.text("position"), in: SIMD2(max(size.x - inset, 1), size.y), reference: reference)
+        case .frame(let rect): SIMD4(Float(rect.minX).rounded(), Float(rect.minY).rounded(), Float(rect.width), Float(rect.height))
+        }
+        let look = GlassMaterial.Look(tint: face.glassTint(options), frost: options.number("frost"), depth: options.number("depth"), reference: reference)
+        return Placed(layers: layers, look: look, halo: options.color("color").halo, frame: frame)
     }
 
     /// Starts drawing whatever will have changed by `date`, away from the frame being shown.
-    func prepare(_ settings: LayerSettings, date: Date, size: SIMD2<Float>) {
-        let plan = Self.plan(settings, date: date, size: size)
+    func prepare(_ face: any ClockFace, _ settings: LayerSettings, date: Date, readings: SystemReadings, size: SIMD2<Float>) {
+        let plan = Self.plan(face, settings, date: date, readings: readings, size: size)
         for (part, key) in plan.keys where key.content != nil && key != layers[part]?.key && key != requested[part] {
             requested[part] = key
-            Self.workshop.async { [device, earlyCommands, upcoming] in
+            Self.workshop.async { [device, earlyCommands = pipelines.earlyCommands, upcoming] in
                 // If this fails, `place` draws the layer itself and reports the error.
                 guard let buffer = earlyCommands.makeCommandBuffer(), let layer = try? Self.makeLayer(part, key, plan, on: device, in: buffer) else { return }
                 buffer.commit()
@@ -92,9 +111,8 @@ final class ClockLayer {
         return Layer(key: key, ink: raster.ink, blurred: try soften(raster.ink, reference: plan.reference, on: device, in: buffer), shape: nil)
     }
 
-    private static func plan(_ settings: LayerSettings, date: Date, size: SIMD2<Float>) -> Plan {
-        let face = SceneCatalog.clockFace(settings.sceneID)
-        let options = face.descriptor.resolve(settings.values), moment = Moment(date), reference = min(size.x, size.y)
+    private static func plan(_ face: any ClockFace, _ settings: LayerSettings, date: Date, readings: SystemReadings, size: SIMD2<Float>) -> Plan {
+        let options = face.descriptor.resolve(settings.values), moment = Moment(date, readings: readings), reference = min(size.x, size.y)
         let extent = face.size(at: moment, options: options, reference: CGFloat(reference))
         let width = max(Int(extent.width), 1), height = max(Int(extent.height), 1)
         let keys = ClockPart.allCases.map { part in
@@ -131,8 +149,8 @@ final class ClockLayer {
 
     private func drawInk(_ part: ClockPart, of placed: Placed, into encoder: any MTLRenderCommandEncoder) {
         guard let layer = placed.layers[part], let ink = layer.ink, let blurred = layer.blurred else { return }
-        var frame = placed.frame, halo = placed.look.tint.halo
-        encoder.setRenderPipelineState(pipeline)
+        var frame = placed.frame, halo = placed.halo
+        encoder.setRenderPipelineState(pipelines.ink)
         encoder.setFragmentBytes(&frame, length: 16, index: 0)
         encoder.setFragmentBytes(&halo, length: 16, index: 1)
         encoder.setFragmentTexture(ink, index: 0)

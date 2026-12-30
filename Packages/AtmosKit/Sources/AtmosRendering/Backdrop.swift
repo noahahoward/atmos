@@ -31,6 +31,10 @@ public enum SceneCatalog {
     public static var clocks: [SceneDescriptor] { clockFaces.map(\.descriptor) }
 
     static func backdropType(_ id: String) -> any BackdropScene.Type { backdropTypes.first { $0.descriptor.id == id } ?? backdropTypes[0] }
+    public static var widgets: [SceneDescriptor] { Widgets.all.map(\.descriptor) }
+    /// For lists, even when the widget is from a newer version.
+    public static func widgetName(_ id: String) -> String { widget(id)?.descriptor.name ?? "Unknown widget" }
+    static func widget(_ id: String) -> Widget? { Widgets.all.first { $0.descriptor.id == id } }
     static func clockFace(_ id: String) -> any ClockFace { clockFaces.first { $0.descriptor.id == id } ?? clockFaces[0] }
     public static func backdrop(_ id: String) -> SceneDescriptor { backdropType(id).descriptor }
     public static func clock(_ id: String) -> SceneDescriptor { clockFace(id).descriptor }

@@ -58,6 +58,29 @@ final class AppModel {
         set { if editsLockScreen, look.lock != nil { look.lock = newValue } else { look.desktop = newValue } }
     }
 
+    static let mostWidgets = 12
+    var selectedWidget: UUID?
+
+    func addWidget(_ sceneID: String) {
+        // The first free spot along the edges, so that new widgets neither pile up nor cover the clock.
+        let spots: [(Double, Double)] = [(1, 0), (0, 0), (0, 1), (1, 1), (1, 0.33), (0, 0.33), (1, 0.66), (0, 0.66), (0.5, 1), (0.5, 0), (0.25, 1), (0.75, 1)]
+        let taken = composition.widgets
+        let spot = spots.first { spot in !taken.contains { abs($0.x - spot.0) < 0.15 && abs($0.y - spot.1) < 0.15 } } ?? (0.5, 0.5)
+        let widget = WidgetSettings(layer: LayerSettings(sceneID: sceneID), x: spot.0, y: spot.1)
+        composition.widgets.append(widget)
+        selectedWidget = widget.id
+    }
+
+    func updateWidget(_ id: UUID, _ change: (inout WidgetSettings) -> Void) {
+        guard let index = composition.widgets.firstIndex(where: { $0.id == id }) else { return }
+        change(&composition.widgets[index])
+    }
+
+    func removeWidget(_ id: UUID) {
+        composition.widgets.removeAll { $0.id == id }
+        if selectedWidget == id { selectedWidget = nil }
+    }
+
     var lockScreenDiffers: Bool {
         get { look.lock != nil }
         set { look.lock = newValue ? look.lock ?? look.desktop : nil }

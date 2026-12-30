@@ -202,7 +202,7 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         }
         let running = try FrameRenderer(composition: look)
         let now = try draw(running, noon)
-        running.prepareClock(for: next, width: 480, height: 300)
+        running.prepareFaces(for: next, width: 480, height: 300)
         try await Task.sleep(for: .milliseconds(300))
         #expect(try draw(running, noon) == now)
         #expect(try draw(running, next) == draw(FrameRenderer(composition: look), next))
@@ -352,5 +352,77 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
     @Test func tideChangesHourWithoutAJump() throws {
         let before = try frames("tide", ["dim": .bool(false)], hour: 13.9999)[0], after = try frames("tide", ["dim": .bool(false)], hour: 14.0001)[0]
         #expect(largestDifference(before, after) <= 14)
+    }
+}
+
+@Suite struct WidgetTests {
+    static let ids = SceneCatalog.widgets.map(\.id)
+    private static let reading = SystemReadings(battery: .init(percent: 64, minutesLeft: 190))
+    private func renderer(_ widgets: [WidgetSettings], readings: SystemReadings = reading) throws -> FrameRenderer {
+        let still = LayerSettings(sceneID: "ridgeline", values: ["time": .text("day")])
+        let renderer = try FrameRenderer(composition: Composition(backdrop: still, clock: nil, widgets: widgets))
+        renderer.readings = { readings }
+        return renderer
+    }
+    private func draw(_ renderer: FrameRenderer, date: Date = noon) throws -> Data {
+        let buffer = try FrameRenderer.makeBuffer(from: FrameRenderer.makePool(width: 960, height: 600))
+        try renderer.render(into: buffer, date: date, motion: 0)
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        return Data(bytes: CVPixelBufferGetBaseAddress(buffer)!, count: CVPixelBufferGetBytesPerRow(buffer) * 600)
+    }
+    private func widget(_ id: String, _ values: [String: OptionValue] = [:], x: Double = 0.5, y: Double = 0.5) -> WidgetSettings {
+        WidgetSettings(layer: LayerSettings(sceneID: id, values: values), x: x, y: y)
+    }
+
+    @Test func identifiersAreUnique() { #expect(Set(Self.ids).count == Self.ids.count) }
+
+    @Test(arguments: ids) func everyOptionChangesTheWidget(id: String) throws {
+        for option in try #require(SceneCatalog.widget(id)).descriptor.options {
+            var base: [String: OptionValue] = [:]
+            if let condition = option.shownWhen { base[condition.option] = condition.value }
+            let candidates: [OptionValue] = switch option.kind {
+            case .range(let range): [.number(range.lowerBound), .number(range.upperBound)]
+            case .choice(let choices): choices.map { .text($0.id) }
+            default: [.text("#5BB8FF")]
+            }
+            let evening = noon.addingTimeInterval(8 * 3600), before = try draw(renderer([widget(id, base)]), date: evening)
+            #expect(try candidates.contains { try draw(renderer([widget(id, base.merging([option.id: $0]) { $1 })]), date: evening) != before }, "\(option.id) has no effect on \(id)")
+        }
+    }
+
+    @Test(arguments: ids) func contentCoversEverythingThatIsDrawn(id: String) throws {
+        let settings = [widget(id)], running = try renderer(settings)
+        for step in [0, 61, 10_800, 39_600, 93_600, 3_456_000] as [TimeInterval] {
+            let date = noon.addingTimeInterval(step)
+            #expect(try draw(running, date: date) == draw(renderer(settings), date: date), "\(id) is stale after \(step) s")
+        }
+    }
+
+    @Test func batteryFollowsItsReading() throws {
+        let states: [SystemReadings.Battery?] = [.init(percent: 64), .init(percent: 15), .init(percent: 15, isPluggedIn: true), .init(percent: 64, isCharging: true, isPluggedIn: true), nil]
+        let looks = try states.map { try draw(renderer([widget("battery")], readings: SystemReadings(battery: $0))) }
+        #expect(Set(looks).count == states.count)
+        #expect(Widgets.batteryStatus(.init(percent: 40, minutesLeft: 125)) == "2 h 5 min left")
+        #expect(Widgets.batteryStatus(.init(percent: 40, isCharging: true, isPluggedIn: true, minutesLeft: 45)) == "Full in 45 min")
+        #expect(Widgets.batteryStatus(.init(percent: 100, isPluggedIn: true)) == "Charged")
+    }
+
+    @Test func removedAndUnknownWidgetsDisappear() throws {
+        let empty = try draw(renderer([])), running = try renderer([widget("sun"), widget("month", x: 0)])
+        #expect(try draw(running) != empty)
+        running.composition.widgets = [widget("from-the-future")]
+        #expect(try draw(running) == empty)
+    }
+
+    @Test(arguments: ids) func everyPlaceKeepsTheWidgetOnScreen(id: String) throws {
+        for size in [CGSize(width: 1000, height: 600), CGSize(width: 300, height: 900), CGSize(width: 60, height: 40)] {
+            for (x, y) in [(0.0, 0.0), (1, 1), (0.3, 0.8)] {
+                let widget = widget(id, ["scale": .number(2)], x: x, y: y), frame = try #require(WidgetLayout.frame(of: widget, in: size, trailingInset: 20))
+                #expect(CGRect(x: 0, y: 0, width: size.width - 20, height: size.height).insetBy(dx: -0.01, dy: -0.01).contains(frame))
+                let back = WidgetLayout.position(at: frame.origin, extent: frame.size, in: size, trailingInset: 20)
+                if size.width == 1000 { #expect(abs(back.x - x) < 0.001 && abs(back.y - y) < 0.001) }
+            }
+        }
     }
 }

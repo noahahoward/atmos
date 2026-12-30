@@ -11,28 +11,35 @@ enum ClockPart: CaseIterable {
     case over
 }
 
-/// A clock drawn with Core Graphics.
+/// A clock or widget drawn with Core Graphics.
 protocol ClockFace: Sendable {
-    /// Must include every option in `FaceOptions.required`.
+    /// Clocks must include every option in `FaceOptions.required`. Widgets need no position.
     var descriptor: SceneDescriptor { get }
     /// Everything that decides how `part` looks at this moment, besides the options. nil leaves the layer out.
     func content(_ part: ClockPart, at moment: Moment, options: ResolvedOptions) -> [String]?
     /// Size in pixels for a display whose shorter side is `reference` pixels.
     func size(at moment: Moment, options: ResolvedOptions, reference: CGFloat) -> CGSize
     func draw(_ part: ClockPart, at moment: Moment, options: ResolvedOptions, reference: CGFloat, size: CGSize, in context: CGContext)
+    /// What colors the shapes when they are glass.
+    func glassTint(_ options: ResolvedOptions) -> RGB
+}
+
+extension ClockFace {
+    func glassTint(_ options: ResolvedOptions) -> RGB { options.color("color") }
 }
 
 /// A time broken into the parts faces need.
 struct Moment {
-    let date: Date, hour: Int, minute: Int, second: Int
+    let date: Date, hour: Int, minute: Int, second: Int, readings: SystemReadings
     private let calendar: Calendar
 
-    init(_ date: Date, in zone: TimeZone = .current) {
+    init(_ date: Date, in zone: TimeZone = .current, readings: SystemReadings = SystemReadings()) {
         var calendar = Calendar.current
         calendar.timeZone = zone
         let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
         self.calendar = calendar
         self.date = date
+        self.readings = readings
         hour = parts.hour ?? 0; minute = parts.minute ?? 0; second = parts.second ?? 0
     }
 
@@ -68,7 +75,8 @@ struct Moment {
         return date.formatted(style)
     }
 
-    func hourText(_ options: ResolvedOptions) -> String {
+    func hourText(_ options: ResolvedOptions) -> String { Self.hourText(hour, options) }
+    private static func hourText(_ hour: Int, _ options: ResolvedOptions) -> String {
         let is24: Bool = switch options.text("format") {
         case "24": true
         case "12": false
@@ -77,6 +85,8 @@ struct Moment {
         return is24 ? String(format: "%02d", hour) : String((hour + 11) % 12 + 1)
     }
     var minuteText: String { String(format: "%02d", minute) }
+    /// Another time of day, in the same format.
+    func clockText(hour: Int, minute: Int, _ options: ResolvedOptions) -> String { Self.hourText(hour, options) + String(format: ":%02d", minute) }
     func time(_ options: ResolvedOptions) -> String { hourText(options) + ":" + minuteText }
 }
 
@@ -97,8 +107,9 @@ enum FaceOptions {
         ]), default: .text(initial))
     }
     static func plate(_ initial: Bool) -> SceneOption { SceneOption("plate", "Dial background", .toggle, default: .bool(initial)) }
+    static let scale = SceneOption("scale", "Size", .range(0.5...2), default: .number(1))
     static let placement = [
-        SceneOption("scale", "Size", .range(0.5...2), default: .number(1)),
+        scale,
         SceneOption("position", "Position", .choice([
             .init("top", "Top"), .init("center", "Center"), .init("bottom", "Bottom"),
             .init("bottomLeft", "Bottom left"), .init("bottomRight", "Bottom right"),
@@ -134,5 +145,6 @@ enum Typeface {
 extension RGB {
     func cg(_ alpha: Double = 1) -> CGColor { CGColor(srgbRed: red, green: green, blue: blue, alpha: alpha) }
     /// A soft halo that separates this color from any scene.
-    var halo: SIMD4<Float> { SIMD4(SIMD3(repeating: 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.4 ? 1 : 0), 0.28) }
+    var halo: SIMD4<Float> { SIMD4(SIMD3(repeating: isDark ? 1 : 0), 0.28) }
+    var isDark: Bool { 0.2126 * red + 0.7152 * green + 0.0722 * blue < 0.4 }
 }

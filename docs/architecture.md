@@ -45,6 +45,10 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   longer than a 120 Hz frame.
 - **A `Look` holds the desktop's composition and, optionally, the lock screen's.** Both stay loaded and cross-fade when
   macOS reports a mode change. The screen saver uses the lock screen's, since it leads there.
+- **Widgets are drawn by the same `FaceLayer` as clocks**, one per widget, so they get caching, glass and early drawing for
+  free. `WidgetLayout` turns a widget's saved place into a frame for both the renderer and the editor. Places are shares of
+  the free space rather than pixels, so one look fits displays of any shape.
+- **Widgets read this Mac through `SystemReadings`**, which refreshes at most every five seconds.
 - **Settings only ever gain optional keys**, so files from older versions keep loading.
 
 ## Known limitations

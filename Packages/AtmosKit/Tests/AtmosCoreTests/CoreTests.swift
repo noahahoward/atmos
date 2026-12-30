@@ -57,6 +57,7 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         settings.setLook(Look(bare, lock: .standard), forDisplay: nil)
         settings.setLook(Look(.standard, lock: bare), forDisplay: "A")
         settings.quality = Quality(frameRate: 60, resolution: 0.5)
+        settings.shared.widgets = [WidgetSettings(layer: LayerSettings(sceneID: "sun"), x: 0.25, y: 1)]
         try store.save(settings)
         #expect(try store.load() == settings)
     }
@@ -71,6 +72,7 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(settings.shared.clock?.values == ["material": .text("glass"), "seconds": .bool(true)])
         #expect(settings.sharedLock == nil)
         #expect(settings.quality == Quality())
+        #expect(settings.shared.widgets.isEmpty)
     }
     @Test func oldLockScreenOptionBecomesALockLook() throws {
         let hidden = try decode(#""lock":false"#).look(forDisplay: nil)

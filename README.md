@@ -44,6 +44,11 @@ This changes a macOS setting, so turn it off again before you remove Atmos.
 Choose **Lock Screen** at the top of the controls and turn on **Different from desktop**. For a clock on the lock screen
 only, then choose **Desktop** and turn off **Show clock**. The screen saver uses the lock screen's look.
 
+### Add widgets
+
+Under **Widgets**, choose **Add Widget**, then drag it into place in the preview. Battery, World Clock, Month and Sun are
+available, and the desktop and lock screen can each have their own.
+
 ## About
 
 This is an early version with 9 animated scenes and 20 [clock faces](docs/clock-faces.md), in solid color or Liquid Glass.

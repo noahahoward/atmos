@@ -8,7 +8,7 @@ final class WallpaperExtension: NSObject, AppExtension {
     override required init() {
         super.init()
         let loaded = loadWallpaperKit()
-        extensionLog("launch \(ProcessInfo.processInfo.operatingSystemVersionString) kit=\(loaded) clock=\(SettingsReader.shared.current().shared.clock?.values.count ?? -1) options")
+        extensionLog("launch \(ProcessInfo.processInfo.operatingSystemVersionString) kit=\(loaded) clock=\(SettingsReader.shared.current().shared.clock?.values.count ?? -1) options battery=\(SystemReadings.latest().battery != nil)")
         SurfaceRegistry.shared.start()
     }
     var configuration: some AppExtensionConfiguration { WallpaperConfiguration() }
