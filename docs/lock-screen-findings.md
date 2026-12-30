@@ -45,6 +45,13 @@ restarts the extension but only for its preview. Restarting WallpaperAgent bring
 `scripts/install.sh` does that after installing. The app also checks when it opens or comes to the front
 (`WallpaperLiveness`), and restarts WallpaperAgent if nothing is drawing. Nothing repairs it while the app is closed.
 
+## The macOS lock screen clock
+
+The lock screen decides with `LUIUsesLargeDateAndTime` in LoginUIKit, which reads the boolean `UsesLargeDateTime` from
+`com.apple.loginwindow` and shows the clock when it is missing. LoginUIKit also observes the key. The normal preference
+search order applies, so a value in the user's own domain wins and needs no password. `SystemClock` writes it there.
+The login window after a restart runs before any user is logged in, so it may still show the clock.
+
 ## Not verified yet
 
 - Display sleep and wake, multiple displays, Spaces, fast user switching, and the login window after a restart.

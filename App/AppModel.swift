@@ -10,6 +10,8 @@ final class AppModel {
     private(set) var settings = AtmosSettings()
     private(set) var displays: [Display] = []
     private(set) var isWallpaperSelected = false
+    private(set) var isSystemClockHidden = false
+    let isSystemClockManaged = SystemClock.lockScreen.isManaged
     var problem: String?
     /// nil edits the look shared by all displays.
     var editedDisplay: String?
@@ -60,6 +62,11 @@ final class AppModel {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Wallpaper-Settings.extension")!)
     }
 
+    func setSystemClockHidden(_ hidden: Bool) {
+        if !SystemClock.lockScreen.setHidden(hidden) { problem = "macOS didn't accept the change to its lock screen clock." }
+        isSystemClockHidden = SystemClock.lockScreen.isHidden
+    }
+
     /// When the wallpaper was last revived, so that a failing one is not restarted over and over.
     private var lastRevival: ContinuousClock.Instant?
     private var isReviving = false
@@ -84,6 +91,7 @@ final class AppModel {
         }
         if let editedDisplay, !displays.contains(where: { $0.id == editedDisplay }) { self.editedDisplay = nil }
         isWallpaperSelected = ExtensionRegistrar.isSelectedAsWallpaper()
+        isSystemClockHidden = SystemClock.lockScreen.isHidden
     }
 
     private func load() {

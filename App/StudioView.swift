@@ -96,6 +96,13 @@ struct StudioView: View {
                     }
                 }
             }
+            Section("Lock Screen") {
+                Toggle(isOn: Binding(get: { model.isSystemClockHidden }, set: { model.setSystemClockHidden($0) })) {
+                    Text("Hide macOS clock")
+                    Text(model.isSystemClockManaged ? "Your organization manages this setting." : "Stays hidden until you turn this off, even without Atmos.")
+                }
+                .disabled(model.isSystemClockManaged)
+            }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)

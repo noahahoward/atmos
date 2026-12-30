@@ -1,4 +1,4 @@
-import AtmosCore
+@testable import AtmosCore
 import Foundation
 import Testing
 
@@ -150,5 +150,22 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
     @Test func runningButNotDrawingStaysSilent() async {
         liveness.answerQuestions(on: .global()) { false }
         #expect(await !liveness.isDrawing(within: .milliseconds(300)))
+    }
+}
+
+@Suite struct SystemClockTests {
+    @Test func hidingAndShowingLeavesNothingBehind() throws {
+        // A path keeps the test's preferences out of ~/Library/Preferences, where macOS writes them after the test ends.
+        let folder = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let domain = folder.appending(path: "clock").path
+        let clock = SystemClock(domain: domain)
+        #expect(!clock.isHidden)
+        #expect(clock.setHidden(true))
+        #expect(clock.isHidden)
+        #expect(clock.setHidden(false))
+        #expect(!clock.isHidden)
+        #expect(CFPreferencesCopyAppValue(SystemClock.key as CFString, domain as CFString) == nil)
     }
 }
