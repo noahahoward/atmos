@@ -9,12 +9,15 @@ Requires a Mac with Apple silicon (M1 or later) and macOS 26 or later. Paste thi
 ```sh
 curl -fL https://github.com/noahahoward/atmos/releases/latest/download/Atmos.zip -o /tmp/Atmos.zip \
   && mkdir -p ~/Applications \
+  && rm -rf ~/Applications/Atmos.app \
   && ditto -x -k /tmp/Atmos.zip ~/Applications \
   && rm /tmp/Atmos.zip \
   && open ~/Applications/Atmos.app
 ```
 
 Then choose **Atmos** in System Settings > Wallpaper. It keeps running after you quit the app.
+
+To update, quit Atmos and paste the same command again. Your settings are kept.
 
 ### If macOS blocks Atmos
 
@@ -33,7 +36,8 @@ Apple explains the setting [here](https://support.apple.com/guide/mac-help/mh406
 ### Hide the macOS lock screen clock
 
 macOS draws its own clock over the wallpaper. To see only the Atmos one, open Atmos, choose
-**Lock Screen** at the top of the controls, and turn on **Hide macOS clock**. This changes a macOS setting, so turn it off again before you remove Atmos.
+**Lock Screen** at the top of the controls, and turn on **Hide macOS clock**.
+This changes a macOS setting, so turn it off again before you remove Atmos.
 
 ### Give the lock screen its own look
 
