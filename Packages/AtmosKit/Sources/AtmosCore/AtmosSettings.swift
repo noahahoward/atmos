@@ -12,13 +12,17 @@ public struct WidgetSettings: Codable, Hashable, Sendable, Identifiable {
     public var layer: LayerSettings
     /// 0 is against the left or top margin and 1 against the right or bottom one, on a display of any shape.
     public var x: Double, y: Double
+    /// The clock's slot this widget fills, if the clock has that slot open. Otherwise it goes to its own place.
+    public var slot: Int?
 
-    public init(id: UUID = UUID(), layer: LayerSettings, x: Double, y: Double) { self.id = id; self.layer = layer; self.x = Self.usable(x); self.y = Self.usable(y) }
+    public init(id: UUID = UUID(), layer: LayerSettings, x: Double, y: Double, slot: Int? = nil) {
+        self.id = id; self.layer = layer; self.x = Self.usable(x); self.y = Self.usable(y); self.slot = slot
+    }
 
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         self.init(id: try values.decode(UUID.self, forKey: .id), layer: try values.decode(LayerSettings.self, forKey: .layer),
-                  x: try values.decode(Double.self, forKey: .x), y: try values.decode(Double.self, forKey: .y))
+                  x: try values.decode(Double.self, forKey: .x), y: try values.decode(Double.self, forKey: .y), slot: try values.decodeIfPresent(Int.self, forKey: .slot))
     }
 
     private static func usable(_ share: Double) -> Double { share.isFinite ? min(max(share, 0), 1) : 0.5 }

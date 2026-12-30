@@ -540,11 +540,65 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
     @Test(arguments: ids) func everyPlaceKeepsTheWidgetOnScreen(id: String) throws {
         for size in [CGSize(width: 1000, height: 600), CGSize(width: 300, height: 900), CGSize(width: 60, height: 40)] {
             for (x, y) in [(0.0, 0.0), (1, 1), (0.3, 0.8)] {
-                let widget = widget(id, ["scale": .number(2)], x: x, y: y), frame = try #require(WidgetLayout.frame(of: widget, in: size, trailingInset: 20))
+                let widget = widget(id, ["scale": .number(2)], x: x, y: y), layout = WidgetLayout(.standard, in: size, trailingInset: 20)
+                let frame = try #require(layout.frame(of: widget))
                 #expect(CGRect(x: 0, y: 0, width: size.width - 20, height: size.height).insetBy(dx: -0.01, dy: -0.01).contains(frame))
-                let back = WidgetLayout.position(at: frame.origin, extent: frame.size, in: size, trailingInset: 20)
+                let back = layout.position(at: frame.origin, extent: frame.size)
                 if size.width == 1000 { #expect(abs(back.x - x) < 0.001 && abs(back.y - y) < 0.001) }
             }
         }
+    }
+
+    private func grid(_ clock: [String: OptionValue], _ widgets: [WidgetSettings] = []) -> Composition {
+        Composition(backdrop: LayerSettings(sceneID: "ridgeline", values: ["time": .text("day")]), clock: LayerSettings(sceneID: "grid", values: clock), widgets: widgets)
+    }
+
+    @Test func widgetsFillOpenPanelsOnly() throws {
+        let size = CGSize(width: 1600, height: 1000)
+        var battery = widget("battery", x: 0, y: 0)
+        battery.slot = 1
+        let closed = WidgetLayout(grid([:]), in: size), open = WidgetLayout(grid(["dayPanel": .bool(false)]), in: size)
+        #expect(closed.slots.count == 3 && closed.slots.allSatisfy { !$0.isOpen })
+        #expect(closed.frame(of: battery) == closed.freeFrame(of: battery))
+        #expect(open.slots.map(\.isOpen) == [false, true, false])
+        let slot = open.slots[1].frame, frame = try #require(open.frame(of: battery)), margin = min(frame.width, frame.height) * Widget.margin
+        let panel = frame.insetBy(dx: margin, dy: margin)
+        #expect(abs(panel.minX - slot.minX) < 0.01 && abs(panel.maxY - slot.maxY) < 0.01 && abs(panel.width - slot.width) < 0.01)
+        // Follows the clock, and goes back to its own place when the clock has no panels.
+        #expect(WidgetLayout(grid(["dayPanel": .bool(false), "position": .text("bottom")]), in: size).slots[1].frame.minY > slot.minY)
+        #expect(WidgetLayout(.standard, in: size).frame(of: battery) == open.freeFrame(of: battery))
+    }
+
+    @Test func slotsMatchThePanelsThatAreDrawn() throws {
+        // Switching a panel off may only change pixels in and right around its slot.
+        let size = CGSize(width: 960, height: 600), whole = try draw(FrameRenderer(composition: grid([:])))
+        for (index, option) in ["moonPanel", "dayPanel", "yearPanel"].enumerated() {
+            let without = try draw(FrameRenderer(composition: grid([option: .bool(false)]))), row = whole.count / 600
+            let changed = whole.indices.filter { whole[$0] != without[$0] }.map { CGPoint(x: $0 % row / 4, y: $0 / row) }
+            let slot = WidgetLayout(grid([:]), in: size).slots[index].frame
+            let box = CGRect(x: changed.map(\.x).min()!, y: changed.map(\.y).min()!, width: 0, height: 0).union(CGRect(x: changed.map(\.x).max()!, y: changed.map(\.y).max()!, width: 0, height: 0))
+            #expect(slot.insetBy(dx: -30, dy: -30).contains(box) && box.insetBy(dx: -2, dy: -2).contains(slot), "\(option)")
+        }
+    }
+
+    @Test(arguments: ids) func everyWidgetDrawsInsideASlot(id: String) throws {
+        var filled = widget(id, base(id)), other = widget("moon-landing")
+        filled.slot = 0; other.slot = 0
+        let open: [String: OptionValue] = ["moonPanel": .bool(false)]
+        func look(_ widgets: [WidgetSettings]) throws -> Data {
+            let renderer = try FrameRenderer(composition: grid(open, widgets))
+            renderer.readings = { _ in Self.reading }
+            return try draw(renderer)
+        }
+        #expect(try look([filled]) != look([]))
+        #expect(try look([other]) == look([]))
+    }
+
+    @Test func draggingSnapsToNeighbors() {
+        let layout = WidgetLayout(.standard, in: CGSize(width: 1000, height: 1000)), other = CGRect(x: 200, y: 300, width: 150, height: 150), extent = CGSize(width: 150, height: 150)
+        #expect(layout.snapped(CGPoint(x: 205, y: 468), extent: extent, to: [other]) == CGPoint(x: 200, y: 462))
+        #expect(layout.snapped(CGPoint(x: 370, y: 306), extent: extent, to: [other]) == CGPoint(x: 362, y: 300))
+        #expect(layout.snapped(CGPoint(x: 700, y: 700), extent: extent, to: [other]) == CGPoint(x: 700, y: 700))
+        #expect(layout.snapped(CGPoint(x: 430, y: 700), extent: extent, to: []).x == 425)
     }
 }

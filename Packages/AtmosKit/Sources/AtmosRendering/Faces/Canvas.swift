@@ -154,8 +154,10 @@ struct DrawnFace: ClockFace {
     let extent: CGSize
     let contentOf: Content
     let drawing: Draw
+    let slotsIn: @Sendable (CGRect) -> [FaceSlot]
 
-    init(_ id: String, _ name: String, hasAccent: Bool = true, options: [SceneOption], extent: CGSize = CGSize(width: 0.66, height: 0.66), content: @escaping Content, draw: @escaping Draw) {
+    init(_ id: String, _ name: String, hasAccent: Bool = true, options: [SceneOption], extent: CGSize = CGSize(width: 0.66, height: 0.66), slots: @escaping @Sendable (CGRect) -> [FaceSlot] = { _ in [] }, content: @escaping Content, draw: @escaping Draw) {
+        slotsIn = slots
         descriptor = SceneDescriptor(id: id, name: name, options: [FaceOptions.color] + (hasAccent ? [FaceOptions.accent] : []) + GlassMaterial.options
                                      + options + FaceOptions.placement)
         self.extent = extent; contentOf = content; drawing = draw
@@ -168,9 +170,14 @@ struct DrawnFace: ClockFace {
         return CGSize(width: (extent.width * scale).rounded(), height: (extent.height * scale).rounded())
     }
 
+    /// Leaves room for shadows.
+    private static func bounds(_ size: CGSize) -> CGRect {
+        CGRect(origin: .zero, size: size).insetBy(dx: min(size.width, size.height) * 0.035, dy: min(size.width, size.height) * 0.035)
+    }
+    func slots(size: CGSize) -> [FaceSlot] { slotsIn(Self.bounds(size)) }
+
     func draw(_ part: ClockPart, at moment: Moment, options: ResolvedOptions, reference: CGFloat, size: CGSize, in context: CGContext) {
-        // Leave room for shadows.
-        let bounds = CGRect(origin: .zero, size: size).insetBy(dx: min(size.width, size.height) * 0.035, dy: min(size.width, size.height) * 0.035)
+        let bounds = Self.bounds(size)
         drawing(part, Canvas(context: context, bounds: bounds, center: CGPoint(x: bounds.midX, y: bounds.midY), radius: min(bounds.width, bounds.height) / 2,
                              ink: options.color("color"), accent: options.color(descriptor.options.contains { $0.id == "accent" } ? "accent" : "color")), moment, options)
     }

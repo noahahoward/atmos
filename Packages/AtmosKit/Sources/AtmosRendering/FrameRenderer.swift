@@ -65,8 +65,9 @@ public final class FrameRenderer {
     public func prepareFaces(for date: Date, width: Int, height: Int) {
         let size = SIMD2(Float(width), Float(height)), readings = currentReadings
         if let settings = composition.clock { clock.prepare(SceneCatalog.clockFace(settings.sceneID), settings, date: date, readings: readings, size: size) }
+        let layout = layout(size)
         for widget in composition.widgets {
-            if let face = SceneCatalog.widget(widget.layer.sceneID) { widgets[widget.id]?.prepare(face, widget.layer, date: date, readings: readings, size: size) }
+            if let placed = layout.placed(widget) { widgets[widget.id]?.prepare(placed.face, widget.layer, date: date, readings: readings, size: size) }
         }
     }
 
@@ -111,6 +112,10 @@ public final class FrameRenderer {
         if let error = buffer.error { throw error }
     }
 
+    private func layout(_ size: SIMD2<Float>) -> WidgetLayout {
+        WidgetLayout(composition, in: CGSize(width: Double(size.x), height: Double(size.y)), trailingInset: CGFloat(clockTrailingInset))
+    }
+
     /// The clock, then the widgets, bottom to top.
     private func placeFaces(date: Date, size: SIMD2<Float>, in buffer: any MTLCommandBuffer) throws -> [(layer: FaceLayer, placed: FaceLayer.Placed)] {
         let readings = currentReadings
@@ -120,9 +125,9 @@ public final class FrameRenderer {
                                                  date: date, readings: readings, size: size, in: buffer)))
         }
         if widgets.count > composition.widgets.count { widgets = widgets.filter { id, _ in composition.widgets.contains { $0.id == id } } }
+        let layout = layout(size)
         for widget in composition.widgets {
-            guard let face = SceneCatalog.widget(widget.layer.sceneID),
-                  let frame = WidgetLayout.frame(of: widget, in: CGSize(width: Double(size.x), height: Double(size.y)), trailingInset: CGFloat(clockTrailingInset)) else { continue }
+            guard let (face, frame) = layout.placed(widget) else { continue }
             let layer = widgets[widget.id] ?? FaceLayer(device: device, pipelines: pipelines)
             widgets[widget.id] = layer
             faces.append((layer, try layer.place(face, widget.layer, at: .frame(frame), date: date, readings: readings, size: size, in: buffer)))

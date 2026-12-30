@@ -158,7 +158,7 @@ final class FaceLayer {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
-    private static func frame(of extent: SIMD2<Float>, position: String, in size: SIMD2<Float>, reference: Float) -> SIMD4<Float> {
+    static func frame(of extent: SIMD2<Float>, position: String, in size: SIMD2<Float>, reference: Float) -> SIMD4<Float> {
         // Shrink to fit narrow displays.
         let fit = min(1, size.x * 0.92 / extent.x, size.y * 0.92 / extent.y)
         let extent = extent * fit

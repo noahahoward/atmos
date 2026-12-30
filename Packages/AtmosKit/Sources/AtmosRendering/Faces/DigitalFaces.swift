@@ -22,16 +22,26 @@ enum DigitalFaces {
         }
     }
 
+    private static let gridPanels = ["moonPanel", "dayPanel", "yearPanel"]
+    private static let gridGap = 0.045, gridRow = 0.36
+    @Sendable private static func gridSlots(_ box: CGRect) -> [FaceSlot] {
+        let gap = box.height * gridGap, width = (box.width - gap * 2) / 3
+        return gridPanels.enumerated().map { index, option in
+            FaceSlot(rect: CGRect(x: box.minX + CGFloat(index) * (width + gap), y: box.minY, width: width, height: box.height * gridRow), option: option, corner: box.height * 0.075)
+        }
+    }
+
     /// The time with a row of small readouts.
-    static let grid = DrawnFace("grid", "Grid", options: [FaceOptions.typeface("rounded"), bold(0.5), FaceOptions.format],
-                                extent: CGSize(width: 0.98, height: 0.56)) { part, moment, options in
+    static let grid = DrawnFace("grid", "Grid", options: [FaceOptions.typeface("rounded"), bold(0.5), FaceOptions.format] + zip(gridPanels, ["Moon panel", "Day left panel", "Year panel"]).map {
+        SceneOption($0, $1, .toggle, default: .bool(true))
+    }, extent: CGSize(width: 0.98, height: 0.56), slots: gridSlots) { part, moment, options in
         switch part {
         case .under: ["\(moment.dayOfYear) \(moment.hour):\(moment.minute)", "\(moment.moonStep)"]
         case .shapes: [moment.time(options)]
         case .over: nil
         }
     } draw: { part, canvas, moment, options in
-        let box = canvas.bounds, gap = box.height * 0.045, rowHeight = box.height * 0.36, face = options.text("typeface")
+        let box = canvas.bounds, gap = box.height * gridGap, rowHeight = box.height * gridRow, face = options.text("typeface")
         let top = CGRect(x: box.minX, y: box.minY + rowHeight + gap, width: box.width, height: box.height - rowHeight - gap)
         if part == .shapes {
             let weight = Typeface.weight(options.number("weight")), room = top.width * 0.68
@@ -45,9 +55,9 @@ enum DigitalFaces {
         canvas.text("\(moment.day)", at: CGPoint(x: edge, y: top.midY - top.height * 0.02), size: top.height * 0.36, weight: .medium, face: face, canvas.ink.cg(), align: .right)
         canvas.text(moment.text(.dateTime.month(.abbreviated)).uppercased(), at: CGPoint(x: edge, y: top.midY - top.height * 0.29), size: top.height * 0.13, weight: .semibold, face: face, canvas.ink.cg(0.7), align: .right)
 
-        let width = (box.width - gap * 2) / 3, dayLeft = 1 - moment.dayTurn
-        for index in 0..<3 {
-            let cell = CGRect(x: box.minX + CGFloat(index) * (width + gap), y: box.minY, width: width, height: rowHeight)
+        let dayLeft = 1 - moment.dayTurn
+        for (index, slot) in gridSlots(box).enumerated() where options.bool(slot.option) {
+            let cell = slot.rect
             canvas.panel(cell, corner: corner)
             let icon = canvas.dial(at: CGPoint(x: cell.minX + rowHeight * 0.48, y: cell.midY), radius: rowHeight * 0.27)
             let labels: (String, String)

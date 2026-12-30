@@ -85,6 +85,9 @@ final class AppModel {
         if sceneID == "calendar" { requestCalendarAccess() }
     }
 
+    /// Whether the widget fills one of the clock's panels.
+    func isInClock(_ widget: WidgetSettings) -> Bool { WidgetLayout(composition, in: CGSize(width: 1600, height: 1000)).slot(of: widget) != nil }
+
     func updateWidget(_ id: UUID, _ change: (inout WidgetSettings) -> Void) {
         guard let index = composition.widgets.firstIndex(where: { $0.id == id }) else { return }
         change(&composition.widgets[index])

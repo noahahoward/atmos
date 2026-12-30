@@ -22,9 +22,20 @@ protocol ClockFace: Sendable {
     func draw(_ part: ClockPart, at moment: Moment, options: ResolvedOptions, reference: CGFloat, size: CGSize, in context: CGContext)
     /// What colors the shapes when they are glass.
     func glassTint(_ options: ResolvedOptions) -> RGB
+    /// Panels that a widget can take the place of, for a face drawn at `size`, with y pointing up.
+    func slots(size: CGSize) -> [FaceSlot]
+}
+
+/// A panel in a clock face that can be switched off, leaving room for a widget.
+struct FaceSlot {
+    let rect: CGRect
+    /// The toggle that shows the face's own panel.
+    let option: String
+    let corner: CGFloat
 }
 
 extension ClockFace {
+    func slots(size: CGSize) -> [FaceSlot] { [] }
     func glassTint(_ options: ResolvedOptions) -> RGB { options.color("color") }
 }
 

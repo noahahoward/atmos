@@ -47,6 +47,9 @@ Each face has three layers: `under` (dial), `shapes` (what turns to glass) and `
 `content` must name everything a layer shows, because a layer is redrawn only when its content changes. The tests check
 this for every face, and that every option has a visible effect. Review the look with `atmos-stills <dir> faces`.
 
+A face can list `slots`: panels that a toggle switches off, leaving room for a widget. `WidgetLayout` finds them, and a widget
+in a slot fills it exactly and follows the clock. Grid is the example.
+
 ## Adding a widget
 
 Add a `Widget` in `Widgets/Widgets.swift` and list it in `all`. The panel, its material and its size come for free.

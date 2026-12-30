@@ -49,6 +49,8 @@ only, then choose **Desktop** and turn off **Show clock**. The screen saver uses
 Under **Widgets**, choose **Add Widget**, then drag it into place in the preview. The desktop and lock
 screen can each have their own.
 
+With the **Grid** clock, drop a widget onto one of the small panels to replace it. You can also switch those panels off.
+
 Weather and Forecast get their data from [Open-Meteo](https://open-meteo.com). Atmos goes online only for these, and sends
 only the city you search for and choose. The other widgets work offline.
 
