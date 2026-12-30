@@ -55,6 +55,9 @@ public struct Look: Hashable, Sendable {
     public init(_ desktop: Composition, lock: Composition? = nil) { self.desktop = desktop; self.lock = lock }
 }
 
+/// The color of the menu bar's text. macOS picks it from the wallpaper behind the bar, so Atmos shades that strip to suit.
+public enum MenuBarText: String, Codable, Hashable, Sendable, CaseIterable { case automatic, white, black }
+
 /// How much work drawing may take, on every display.
 public struct Quality: Codable, Hashable, Sendable {
     /// Most frames per second; nil follows the display.
@@ -74,6 +77,7 @@ public struct AtmosSettings: Codable, Hashable, Sendable {
     public var sharedLock: Composition?
     public var displayLocks: [String: Composition] = [:]
     public var quality = Quality()
+    public var menuBarText = MenuBarText.automatic
 
     public init() {}
 
@@ -86,6 +90,7 @@ public struct AtmosSettings: Codable, Hashable, Sendable {
         sharedLock = try values.decodeIfPresent(Composition.self, forKey: .sharedLock)
         displayLocks = try values.decodeIfPresent([String: Composition].self, forKey: .displayLocks) ?? [:]
         quality = try values.decodeIfPresent(Quality.self, forKey: .quality) ?? Quality()
+        menuBarText = (try? values.decodeIfPresent(MenuBarText.self, forKey: .menuBarText)) ?? .automatic
         for uuid in [nil] + displays.keys.map(Optional.some) { setLook(Self.upgraded(look(forDisplay: uuid)), forDisplay: uuid) }
     }
 

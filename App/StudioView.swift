@@ -8,7 +8,7 @@ struct StudioView: View {
     @State private var hour = 12.0
 
     var body: some View {
-        ScenePreview(look: model.look, quality: model.quality, isLocked: model.editsLockScreen, hour: isScrubbing ? hour : nil, trailingInset: coveredWidth)
+        ScenePreview(look: model.look, quality: model.quality, menuBarText: model.menuBarText, isLocked: model.editsLockScreen, hour: isScrubbing ? hour : nil, trailingInset: coveredWidth)
             .overlay { WidgetHandles(model: model, trailingInset: coveredWidth) }
             .overlay(alignment: .bottom) { previewControls.padding(16).padding(.trailing, coveredWidth) }
             .overlay(alignment: .trailing) {
@@ -115,6 +115,17 @@ struct StudioView: View {
                 }
             }
             WidgetSection(model: model)
+            Section("Menu Bar on All Displays") {
+                Picker(selection: $model.menuBarText) {
+                    Text("Automatic").tag(MenuBarText.automatic)
+                    Text("White").tag(MenuBarText.white)
+                    Text("Black").tag(MenuBarText.black)
+                } label: {
+                    Text("Menu bar text")
+                    Text(model.menuBarText == .automatic ? "macOS chooses. Pick a color if the menu bar is hard to read."
+                                                         : "Shades the top of the desktop so that macOS uses \(model.menuBarText.rawValue) text.")
+                }
+            }
             Section("Quality on All Displays") {
                 Picker("Frame rate", selection: $model.quality.frameRate) {
                     Text("Full (\(model.fastestRate) fps)").tag(Int?.none)

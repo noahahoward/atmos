@@ -25,6 +25,7 @@ public final class FrameRenderer {
     private var widgets: [UUID: FaceLayer] = [:]
     private let backdrops: BackdropPool
     private let overlayPipeline: any MTLRenderPipelineState
+    private let shadePipeline: any MTLRenderPipelineState
     private var textures: CVMetalTextureCache?
     public var composition: Composition
     /// Pixels at the right edge the clock and widgets keep clear of, for controls floating over a preview.
@@ -32,6 +33,16 @@ public final class FrameRenderer {
     public var clockRedrawCount: Int { clock.redrawCount }
     /// Where widgets get facts about this Mac.
     var readings: @Sendable (SystemReadings.Needs) -> SystemReadings = { SystemReadings.latest($0) }
+    /// A strip along the top that makes macOS choose a certain color for the menu bar's text.
+    public struct MenuBarShade: Hashable, Sendable {
+        /// 0 for black, 1 for white.
+        var light: Float
+        var amount: Float
+        /// Pixels from the top at which the strip starts to fade, and at which it is gone.
+        var solid: Float, end: Float
+    }
+    public var menuBarShade: MenuBarShade?
+
     /// Hides what only the user should see. On until the caller knows that nobody else can look.
     public var isLocked = true
     private var currentReadings: SystemReadings {
@@ -58,6 +69,13 @@ public final class FrameRenderer {
             return float4(image.read(uint2(position.xy)).rgb, 1) * opacity;
         }
         """, fragment: "overlay", pixelFormat: Self.pixelFormat, blended: true)
+        shadePipeline = try makePipeline(device: device, source: """
+        struct Shade { float light, amount, solid, end; };
+        fragment float4 menuBarShade(float4 position [[position]], constant Shade &u [[buffer(0)]]) {
+            float alpha = u.amount * (1 - smoothstep(u.solid, u.end, position.y));
+            return float4(float3(u.light) * alpha, alpha);
+        }
+        """, fragment: "menuBarShade", pixelFormat: Self.pixelFormat, blended: true)
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &textures) == kCVReturnSuccess else { throw RenderingError.resourceCreationFailed("texture cache") }
     }
 
@@ -96,6 +114,11 @@ public final class FrameRenderer {
             encoder = try Self.beginPass(on: target, keeping: true, in: buffer)
         }
         for face in faces { face.layer.draw(face.placed, into: encoder) }
+        if var shade = menuBarShade {
+            encoder.setRenderPipelineState(shadePipeline)
+            encoder.setFragmentBytes(&shade, length: MemoryLayout<MenuBarShade>.stride, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        }
         if var opacity = overlay?.opacity, let wrappedOverlay {
             encoder.setRenderPipelineState(overlayPipeline)
             encoder.setFragmentBytes(&opacity, length: 4, index: 0)

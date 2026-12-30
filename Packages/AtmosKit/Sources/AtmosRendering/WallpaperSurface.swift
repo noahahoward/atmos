@@ -29,6 +29,7 @@ public final class WallpaperSurface: @unchecked Sendable {
     private var motion = 0.0
     private var trailingInset: CGFloat = 0
     private var preparedSecond = 0.0
+    private var menuBarText = MenuBarText.automatic
     private var lastPixels: CVPixelBuffer?
     /// Whether `lastPixels` was drawn while private details could show, in either look.
     private var lastIsPrivate = false
@@ -93,6 +94,21 @@ public final class WallpaperSurface: @unchecked Sendable {
             resizePixels()
             updateDriver()
         }
+    }
+
+    public func setMenuBarText(_ text: MenuBarText) {
+        queue.async { [self] in
+            guard text != menuBarText else { return }
+            menuBarText = text
+            redrawIfStopped()
+        }
+    }
+
+    /// Menu bars are 24 to 39 points tall, depending on the notch. The shade fades out well below, so that it has no visible edge.
+    private var menuBarShade: FrameRenderer.MenuBarShade? {
+        guard menuBarText != .automatic, !state.isPreview else { return nil }
+        let pixels = Float(scale * resolution)
+        return .init(light: menuBarText == .black ? 1 : 0, amount: 0.72, solid: 6 * pixels, end: 120 * pixels)
     }
 
     public func setPlayback(_ change: @escaping @Sendable (inout PlaybackState) -> Void) {
@@ -253,6 +269,9 @@ public final class WallpaperSurface: @unchecked Sendable {
 
         // Both looks, since both show while one fades into the other.
         for renderer in [desktop, lock] { renderer?.isLocked = state.hidesPrivateDetails }
+        // There is no menu bar on the lock screen, so its look needs no shade.
+        let shade = menuBarShade
+        desktop.menuBarShade = lock == nil ? shade.map { var fading = $0; fading.amount *= 1 - lockAmount; return fading } : shade
         let isPrivate = !state.hidesPrivateDetails && [desktop, lock].contains { $0?.showsPrivateDetails == true }
         let date = dateSource(), pixels = try FrameRenderer.makeBuffer(from: pool)
         let main = lockAmount > 0 ? lock ?? desktop : desktop

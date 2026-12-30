@@ -172,23 +172,32 @@ final class FaceLayer {
         return SIMD4(origin.x.rounded(), origin.y.rounded(), extent.x, extent.y)
     }
 
+    /// Core Graphics on macOS 27.3 sometimes paints one drawing's color along the edges of another when several threads draw
+    /// at once, even into separate contexts. So faces take turns.
+    private static let drawingTurn = OSAllocatedUnfairLock()
+
     private static func rasterize(_ part: ClockPart, _ plan: Plan, on device: any MTLDevice) throws -> Raster {
         let width = plan.width, height = plan.height
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue)
         else { throw RenderingError.resourceCreationFailed("clock bitmap") }
-        plan.face.draw(part, at: plan.moment, options: plan.options, reference: CGFloat(plan.reference), size: CGSize(width: width, height: height), in: context)
-        guard let data = context.data else { throw RenderingError.resourceCreationFailed("clock bitmap") }
-        let ink = try upload(data, .bgra8Unorm, width, height, bytesPerRow: context.bytesPerRow, on: device)
-        guard part == .shapes, GlassMaterial.isOn(plan.options) else { return Raster(ink: ink, outside: nil) }
-        let bytes = data.assumingMemoryBound(to: UInt8.self)
-        var outside = [UInt8](repeating: 0, count: width * height)
-        for y in 0..<height {
-            let row = bytes + y * context.bytesPerRow
-            for x in 0..<width where row[x * 4 + 3] < 128 { outside[y * width + x] = 255 }
+        drawingTurn.withLockUnchecked {
+            plan.face.draw(part, at: plan.moment, options: plan.options, reference: CGFloat(plan.reference), size: CGSize(width: width, height: height), in: context)
         }
-        return Raster(ink: ink, outside: try upload(outside, .r8Unorm, width, height, bytesPerRow: width, on: device))
+        // `data` belongs to the context, which Swift may otherwise free after its last mention, before the pixels are copied.
+        return try withExtendedLifetime(context) {
+            guard let data = context.data else { throw RenderingError.resourceCreationFailed("clock bitmap") }
+            let ink = try upload(data, .bgra8Unorm, width, height, bytesPerRow: context.bytesPerRow, on: device)
+            guard part == .shapes, GlassMaterial.isOn(plan.options) else { return Raster(ink: ink, outside: nil) }
+            let bytes = data.assumingMemoryBound(to: UInt8.self)
+            var outside = [UInt8](repeating: 0, count: width * height)
+            for y in 0..<height {
+                let row = bytes + y * context.bytesPerRow
+                for x in 0..<width where row[x * 4 + 3] < 128 { outside[y * width + x] = 255 }
+            }
+            return Raster(ink: ink, outside: try upload(outside, .r8Unorm, width, height, bytesPerRow: width, on: device))
+        }
     }
 
     private static func upload(_ data: UnsafeRawPointer, _ format: MTLPixelFormat, _ width: Int, _ height: Int, bytesPerRow: Int, on device: any MTLDevice) throws -> any MTLTexture {

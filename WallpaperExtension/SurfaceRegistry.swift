@@ -59,6 +59,7 @@ final class SurfaceRegistry {
                 Self.applyPower(to: surface)
                 let isUnlocked = Self.isScreenUnlocked()
                 surface.setPlayback { $0.mayShowPrivateDetails = isUnlocked }
+                surface.setMenuBarText(settings.menuBarText)
                 context.layer = surface.root
                 CATransaction.flush()
                 entries[id] = Entry(context: context, surface: surface, displayUUID: uuid,
@@ -146,6 +147,7 @@ final class SurfaceRegistry {
         for entry in entries.values {
             entry.surface.setLook(settings.look(forDisplay: entry.displayUUID))
             entry.surface.setQuality(settings.quality)
+            entry.surface.setMenuBarText(settings.menuBarText)
         }
         extensionLog("settings applied to \(entries.count) surface(s)")
     }

@@ -57,6 +57,11 @@ only the city you search for and choose. The other widgets work offline.
 Calendar needs your permission in macOS. Your events stay on your Mac, and while it is locked the widget shows only "Busy"
 and the time, unless you choose to show names. macOS may ask for permission again after you update Atmos.
 
+### If the menu bar is hard to read
+
+macOS makes menu bar text black or white to suit the wallpaper behind it. To choose for yourself, for example because
+another app covers that strip, set **Menu bar text** to White or Black in Atmos. It shades the top of the desktop to match.
+
 ## About
 
 This is an early version with 9 animated scenes and 20 [clock faces](docs/clock-faces.md), in solid color or Liquid Glass.

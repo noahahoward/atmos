@@ -226,6 +226,35 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         third.stop(); fourth.stop()
     }
 
+    @Test func menuBarStripIsShadedOnTheDesktopOnly() async throws {
+        /// Average brightness, 0 to 255, of some rows.
+        func brightness(_ surface: WallpaperSurface, _ rows: Range<Int>) throws -> Double {
+            let data = try bytes(surface), stride = data.count / 200
+            let values = data[(data.startIndex + rows.lowerBound * stride)..<(data.startIndex + rows.upperBound * stride)]
+            return Double(values.reduce(0) { $0 + Int($1) }) / Double(values.count)
+        }
+        let surface = try surface()
+        surface.setDateSource { noon }
+        surface.setLook(Look(bare))
+        try await Task.sleep(for: .milliseconds(100))
+        let plain = try brightness(surface, 0..<24), below = try brightness(surface, 130..<200)
+        surface.setMenuBarText(.white)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try brightness(surface, 0..<24) < plain * 0.6)
+        #expect(try brightness(surface, 130..<200) == below)
+        surface.setMenuBarText(.black)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try brightness(surface, 0..<24) > plain + 15)
+        // The lock screen has no menu bar, whether or not it has its own look.
+        for look in [Look(bare), Look(withClock, lock: bare)] {
+            surface.setLook(look)
+            surface.setPlayback { $0.mode = .locked }
+            try await Task.sleep(for: .milliseconds(700))
+            #expect(try brightness(surface, 0..<24) == plain)
+        }
+        surface.stop()
+    }
+
     @Test func qualityLimitsRateAndSize() async throws {
         let surface = try surface()
         surface.setQuality(Quality(frameRate: 30, resolution: 0.5))
@@ -341,6 +370,15 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         let options = CountdownFace.face.descriptor.resolve([:]), calendar = Calendar(identifier: .gregorian)
         let target = CountdownFace.target(options, now: noon)
         #expect(calendar.dateComponents([.year, .month, .day, .hour], from: target) == DateComponents(year: calendar.component(.year, from: noon) + 1, month: 1, day: 1, hour: 0))
+    }
+
+    @Test func clocksDrawnAtTheSameTimeDoNotMix() async throws {
+        let ids = ["field", "grid", "world", "stack"], alone = try ids.map { try pixels($0) }
+        let wrong = try await withThrowingTaskGroup(of: Bool.self) { group in
+            for n in 0..<240 { group.addTask { try pixels(ids[n % 4]) != alone[n % 4] } }
+            return try await group.reduce(0) { $0 + ($1 ? 1 : 0) }
+        }
+        #expect(wrong == 0)
     }
 
     @Test func moonPhaseMatchesKnownMoons() {

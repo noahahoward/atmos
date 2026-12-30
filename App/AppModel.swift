@@ -112,6 +112,15 @@ final class AppModel {
         }
     }
 
+    var menuBarText: MenuBarText {
+        get { settings.menuBarText }
+        set {
+            guard newValue != settings.menuBarText else { return }
+            settings.menuBarText = newValue
+            scheduleSave()
+        }
+    }
+
     /// The fastest refresh rate among the connected displays.
     private(set) var fastestRate = 60
 
