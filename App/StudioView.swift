@@ -116,6 +116,7 @@ struct StudioView: View {
             }
             EffectSection(model: model)
             WidgetSection(model: model)
+            SavedLooksSection(model: model)
             Section("Menu Bar on All Displays") {
                 Picker(selection: $model.menuBarText) {
                     Text("Automatic").tag(MenuBarText.automatic)

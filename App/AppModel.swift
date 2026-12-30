@@ -26,6 +26,8 @@ final class AppModel {
     init() {
         load()
         refresh()
+        followSchedule()
+        Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { [weak self] _ in MainActor.assumeIsolated { self?.followSchedule() } }
         for name in [NSApplication.didChangeScreenParametersNotification, NSApplication.didBecomeActiveNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated {
@@ -44,10 +46,14 @@ final class AppModel {
     }
 
     var look: Look {
-        get { settings.look(forDisplay: editedDisplay) }
+        get {
+            _ = scheduledLook?.id  // Look again when the schedule moves on.
+            return settings.look(forDisplay: editedDisplay)
+        }
         set {
             guard newValue != look else { return }
             settings.setLook(newValue, forDisplay: editedDisplay)
+            followSchedule()
             scheduleSave()
         }
     }
@@ -69,6 +75,68 @@ final class AppModel {
 
     func openCalendarPrivacy() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
+    }
+
+    // MARK: - Saved looks
+
+    var savedLooks: [SavedLook] { settings.savedLooks }
+    /// The look the schedule shows now. The editor then changes that one.
+    private(set) var scheduledLook: SavedLook?
+
+    var schedule: LookSchedule {
+        get { settings.schedule }
+        set {
+            guard newValue != settings.schedule else { return }
+            settings.schedule = newValue
+            followSchedule()
+            scheduleSave()
+        }
+    }
+
+    func followSchedule() { scheduledLook = settings.scheduledLook() }
+
+    func saveLook(named name: String) {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        settings.savedLooks.append(SavedLook(name: name.isEmpty ? "Look \(settings.savedLooks.count + 1)" : name, look: look))
+        scheduleSave()
+    }
+
+    func use(_ saved: SavedLook) { look = saved.look }
+
+    func replace(_ saved: SavedLook) {
+        guard let index = settings.savedLooks.firstIndex(where: { $0.id == saved.id }) else { return }
+        settings.savedLooks[index].look = look
+        scheduleSave()
+    }
+
+    func remove(_ saved: SavedLook) {
+        settings.removeSavedLook(saved.id)
+        followSchedule()
+        scheduleSave()
+    }
+
+    func importLook(from url: URL) {
+        do {
+            let isScoped = url.startAccessingSecurityScopedResource()
+            defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+            let saved = try LookFile.read(Data(contentsOf: url))
+            settings.savedLooks.append(saved)
+            scheduleSave()
+            // Someone else chose that address, so say where it leads before it is used.
+            let hosts = Set([saved.look.desktop, saved.look.lock].compactMap { look -> String? in
+                guard case .text(let text) = look?.backdrop.values["source"], let media = MediaReference(text), media.kind == .link else { return nil }
+                return URL(string: media.place)?.host()
+            })
+            if !hosts.isEmpty { problem = "“\(saved.name)” was imported. Using it opens a page from \(hosts.sorted().joined(separator: " and "))." }
+        } catch { problem = error.localizedDescription }
+    }
+
+    func export(_ saved: SavedLook) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = "\(saved.name).\(LookFile.fileExtension)"
+        panel.message = LookFile.leavesMediaBehind(saved.look) ? "Your photo, video or page isn't included, only how it is shown." : "Weather cities, countdown names and dates aren't included."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try LookFile(sharing: saved).data().write(to: url, options: .atomic) } catch { problem = "Couldn't export the look: \(error.localizedDescription)" }
     }
 
     /// Whether any saved look shows this photo, video or page.

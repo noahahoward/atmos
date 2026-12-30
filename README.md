@@ -75,6 +75,12 @@ only the city you search for and choose. The other widgets work offline.
 Calendar needs your permission in macOS. Your events stay on your Mac, and while it is locked the widget shows only "Busy"
 and the time, unless you choose to show names. macOS may ask for permission again after you update Atmos.
 
+### Save looks and change them by the time of day
+
+Under **Saved Looks**, keep the current scene, clock, widgets and effects under a name. **Change by time of day** then shows them from
+sunrise, sunset or any time, even while Atmos is closed. **Export** makes a file for sharing. It leaves out your photos, videos, pages,
+weather cities and countdown names and dates.
+
 ### If the menu bar is hard to read
 
 macOS makes menu bar text black or white to suit the wallpaper behind it. To choose for yourself, for example because
@@ -83,7 +89,8 @@ behind the menu bar while windows fill the screen or another app covers it, and 
 
 ## About
 
-This is an early version with 9 animated scenes and 20 [clock faces](docs/clock-faces.md), in solid color or Liquid Glass.
+This is an early version with 9 animated scenes, your own photos, videos and web pages, 20 [clock faces](docs/clock-faces.md),
+7 widgets and 10 effects.
 
 ## Build from source
 

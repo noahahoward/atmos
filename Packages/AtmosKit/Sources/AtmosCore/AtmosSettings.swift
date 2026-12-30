@@ -53,11 +53,48 @@ public struct Composition: Codable, Hashable, Sendable {
 }
 
 /// What one display shows on the desktop, and on the lock screen when that differs.
-public struct Look: Hashable, Sendable {
+public struct Look: Codable, Hashable, Sendable {
     public var desktop: Composition
     /// Also used by the screen saver, which leads into the lock screen. nil looks the same as the desktop.
     public var lock: Composition?
     public init(_ desktop: Composition, lock: Composition? = nil) { self.desktop = desktop; self.lock = lock }
+}
+
+/// A look the user kept under a name.
+public struct SavedLook: Codable, Hashable, Sendable, Identifiable {
+    public let id: UUID
+    public var name: String, look: Look
+    public init(id: UUID = UUID(), name: String, look: Look) { self.id = id; self.name = name; self.look = look }
+}
+
+/// Changes the shared look by the time of day.
+public struct LookSchedule: Codable, Hashable, Sendable {
+    public enum Start: Codable, Hashable, Sendable {
+        case sunrise, sunset
+        /// Minutes after midnight.
+        case time(Int)
+
+        func hour(_ sun: SunTimes) -> Double {
+            switch self {
+            case .sunrise: sun.sunrise
+            case .sunset: sun.sunset
+            case .time(let minutes): Double(min(max(minutes, 0), 1439)) / 60
+            }
+        }
+    }
+    public struct Entry: Codable, Hashable, Sendable, Identifiable {
+        public let id: UUID
+        public var look: UUID, start: Start
+        public init(id: UUID = UUID(), look: UUID, start: Start) { self.id = id; self.look = look; self.start = start }
+    }
+    public var isOn = false
+    public var entries: [Entry] = []
+    public init(isOn: Bool = false, entries: [Entry] = []) { self.isOn = isOn; self.entries = entries }
+
+    /// The entry that started last, going back past midnight.
+    public func current(localHour: Double, sun: SunTimes) -> Entry? {
+        entries.min { SunTimes.wrapped(localHour - $0.start.hour(sun)) < SunTimes.wrapped(localHour - $1.start.hour(sun)) }
+    }
 }
 
 /// The color of the menu bar's text. macOS picks it from the wallpaper behind the bar, so Atmos shades that strip to suit.
@@ -83,6 +120,8 @@ public struct AtmosSettings: Codable, Hashable, Sendable {
     public var displayLocks: [String: Composition] = [:]
     public var quality = Quality()
     public var menuBarText = MenuBarText.automatic
+    public var savedLooks: [SavedLook] = []
+    public var schedule = LookSchedule()
 
     public init() {}
 
@@ -96,7 +135,11 @@ public struct AtmosSettings: Codable, Hashable, Sendable {
         displayLocks = try values.decodeIfPresent([String: Composition].self, forKey: .displayLocks) ?? [:]
         quality = try values.decodeIfPresent(Quality.self, forKey: .quality) ?? Quality()
         menuBarText = (try? values.decodeIfPresent(MenuBarText.self, forKey: .menuBarText)) ?? .automatic
-        for uuid in [nil] + displays.keys.map(Optional.some) { setLook(Self.upgraded(look(forDisplay: uuid)), forDisplay: uuid) }
+        savedLooks = try values.decodeIfPresent([SavedLook].self, forKey: .savedLooks) ?? []
+        schedule = try values.decodeIfPresent(LookSchedule.self, forKey: .schedule) ?? LookSchedule()
+        let upgradedShared = Self.upgraded(Look(shared, lock: sharedLock))
+        (shared, sharedLock) = (upgradedShared.desktop, upgradedShared.lock)
+        for uuid in displays.keys { setLook(Self.upgraded(look(forDisplay: uuid)), forDisplay: uuid) }
     }
 
     /// Version 0.1.0 had a clock option that hid the clock on the lock screen.
@@ -108,16 +151,33 @@ public struct AtmosSettings: Codable, Hashable, Sendable {
         return look
     }
 
-    public var everyComposition: [Composition] { [shared, sharedLock].compactMap { $0 } + displays.values + displayLocks.values }
+    public var everyComposition: [Composition] { [shared, sharedLock].compactMap { $0 } + displays.values + displayLocks.values + savedLooks.flatMap { [$0.look.desktop, $0.look.lock].compactMap { $0 } } }
 
-    public func look(forDisplay uuid: String?) -> Look {
+    /// The saved look that the schedule shows now, if it is on.
+    public func scheduledLook(at date: Date = Date()) -> SavedLook? {
+        guard schedule.isOn else { return nil }
+        let known = LookSchedule(isOn: true, entries: schedule.entries.filter { entry in savedLooks.contains { $0.id == entry.look } })
+        let current = known.current(localHour: DaylightClock.localHour(of: date), sun: SunTimes(on: date))
+        return current.flatMap { entry in savedLooks.first { $0.id == entry.look } }
+    }
+
+    /// Forgets a saved look and any schedule entries that show it.
+    public mutating func removeSavedLook(_ id: UUID) {
+        savedLooks.removeAll { $0.id == id }
+        schedule.entries.removeAll { $0.look == id }
+        if schedule.entries.isEmpty { schedule.isOn = false }
+    }
+
+    public func look(forDisplay uuid: String?, at date: Date = Date()) -> Look {
         if let uuid, let own = displays[uuid] { return Look(own, lock: displayLocks[uuid]) }
+        if let scheduled = scheduledLook(at: date) { return scheduled.look }
         return Look(shared, lock: sharedLock)
     }
 
-    /// nil sets the look shared by every display without its own.
-    public mutating func setLook(_ look: Look, forDisplay uuid: String?) {
-        if let uuid { displays[uuid] = look.desktop; displayLocks[uuid] = look.lock } else { shared = look.desktop; sharedLock = look.lock }
+    /// nil sets the look shared by every display without its own. While the schedule is on, that is the saved look it shows.
+    public mutating func setLook(_ look: Look, forDisplay uuid: String?, at date: Date = Date()) {
+        if uuid == nil, let scheduled = scheduledLook(at: date), let index = savedLooks.firstIndex(where: { $0.id == scheduled.id }) { savedLooks[index].look = look }
+        else if let uuid { displays[uuid] = look.desktop; displayLocks[uuid] = look.lock } else { shared = look.desktop; sharedLock = look.lock }
     }
 
     public mutating func useSharedLook(forDisplay uuid: String) { displays[uuid] = nil; displayLocks[uuid] = nil }

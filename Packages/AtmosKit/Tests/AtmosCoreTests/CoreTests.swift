@@ -405,3 +405,57 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(scene.visibleOptions([:]).count == 1)
     }
 }
+
+@Suite struct SavedLookTests {
+    private let day = SavedLook(name: "Day", look: Look(.standard)), night = SavedLook(name: "Night", look: Look(Composition(backdrop: LayerSettings(sceneID: "planet"), clock: nil)))
+    private let sun = SunTimes(sunrise: 7, dayLength: 10)  // Sets at 17:00.
+
+    @Test func scheduleShowsTheEntryThatStartedLast() {
+        let late = LookSchedule.Entry(look: day.id, start: .time(23 * 60 + 30))
+        let schedule = LookSchedule(isOn: true, entries: [.init(look: day.id, start: .sunrise), .init(look: night.id, start: .sunset), late])
+        #expect(schedule.current(localHour: 7, sun: sun)?.look == day.id)
+        #expect(schedule.current(localHour: 16.99, sun: sun)?.look == day.id)
+        #expect(schedule.current(localHour: 17, sun: sun)?.look == night.id)
+        #expect(schedule.current(localHour: 23.6, sun: sun) == late)
+        #expect(schedule.current(localHour: 3, sun: sun) == late)
+        #expect(LookSchedule(isOn: true).current(localHour: 3, sun: sun) == nil)
+    }
+
+    @Test func editingChangesTheScheduledLookOnly() {
+        var settings = AtmosSettings()
+        settings.savedLooks = [day, night]
+        settings.schedule = LookSchedule(isOn: true, entries: [.init(look: night.id, start: .time(0))])
+        #expect(settings.look(forDisplay: nil) == night.look)
+        let changed = Look(Composition(backdrop: LayerSettings(sceneID: "silk"), clock: nil))
+        settings.setLook(changed, forDisplay: nil)
+        #expect(settings.savedLooks[1].look == changed && settings.savedLooks[0].look == day.look && settings.shared == .standard)
+        // A display with its own look keeps it.
+        settings.setLook(day.look, forDisplay: "A")
+        #expect(settings.look(forDisplay: "A") == day.look)
+        settings.removeSavedLook(night.id)
+        #expect(!settings.schedule.isOn && settings.look(forDisplay: nil) == Look(.standard))
+    }
+
+    @Test func savedLooksAreStored() throws {
+        let store = temporaryStore(); defer { remove(store) }
+        var settings = AtmosSettings()
+        settings.savedLooks = [day, night]
+        settings.schedule = LookSchedule(isOn: true, entries: [.init(look: day.id, start: .sunrise), .init(look: night.id, start: .time(90))])
+        try store.save(settings)
+        #expect(try store.load() == settings)
+    }
+
+    @Test func sharedFilesHoldNothingPersonal() throws {
+        let widget = WidgetSettings(layer: LayerSettings(sceneID: "weather", values: ["place": .text("Paris|48.85|2.35"), "units": .text("c")]), x: 1, y: 0)
+        let clock = LayerSettings(sceneID: "countdown", values: ["title": .text("Sam's surgery"), "target": .text("2031-01-01T00:00:00"), "weight": .number(1)])
+        let own = Composition(backdrop: LayerSettings(sceneID: "own", values: ["source": .text("photo|family.jpg|Family"), "dim": .number(0.5)]), clock: clock, widgets: [widget])
+        let data = try LookFile(sharing: SavedLook(name: "Mine", look: Look(own, lock: own))).data(), text = String(decoding: data, as: UTF8.self)
+        for secret in ["Paris", "48.85", "Sam", "2031", "family"] { #expect(!text.contains(secret), "\(secret)") }
+        let read = try LookFile.read(data)
+        #expect(read.name == "Mine" && read.look.desktop.backdrop.values["dim"] == .number(0.5) && read.look.desktop.clock?.values["weight"] == .number(1))
+        #expect(read.look.desktop.widgets.first?.id != widget.id)
+        #expect(LookFile.leavesMediaBehind(Look(own)) && !LookFile.leavesMediaBehind(day.look))
+        #expect(throws: (any Error).self) { try LookFile.read(Data("{}".utf8)) }
+        #expect(throws: (any Error).self) { try LookFile.read(Data(text.replacing("atmos-look", with: "other").utf8)) }
+    }
+}

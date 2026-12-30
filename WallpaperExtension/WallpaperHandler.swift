@@ -46,7 +46,7 @@ final class WallpaperHandler: NSObject, WallpaperExtensionXPCProtocol {
     func provideSettingsViewModels(withContentTypes types: Any?, reply: @escaping (Any?, Error?) -> Void) {
         let thumbnail = URL.cachesDirectory.appending(path: "thumbnail.png")
         do {
-            let image = try FrameRenderer.image(of: SettingsReader.shared.current().shared, width: 640, height: 400, date: Date(), motion: 40)
+            let image = try FrameRenderer.image(of: SettingsReader.shared.current().look(forDisplay: nil).desktop, width: 640, height: 400, date: Date(), motion: 40)
             guard let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
             try FileManager.default.createDirectory(at: .cachesDirectory, withIntermediateDirectories: true)
             try png.write(to: thumbnail, options: .atomic)

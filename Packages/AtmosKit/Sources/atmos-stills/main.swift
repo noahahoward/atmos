@@ -1,5 +1,5 @@
 // Renders stills for visual review, or times drawing with your saved scene a glass clock with seconds, and every widget.
-// usage: atmos-stills <output dir> [faces|scenes|widgets|effects]
+// usage: atmos-stills <output dir> [faces|scenes|widgets|effects|icon]
 //        atmos-stills pace <width> <height> [everything]
 import AtmosCore
 import AtmosRendering
@@ -51,6 +51,15 @@ if CommandLine.arguments.dropFirst(2).first == "scenes" {
     for scene in SceneCatalog.backdrops {
         for (name, hour) in [("morning", 7.2), ("noon", 12.6), ("night", 22.4)] { try write("scene-\(scene.id)-\(name)", hour: hour, scene: scene.id) }
     }
+    exit(0)
+}
+if CommandLine.arguments.dropFirst(2).first == "icon" {
+    let look = Composition(backdrop: LayerSettings(sceneID: "ridgeline", values: ["time": .text("dusk"), "mist": .number(0.8)]),
+                           clock: LayerSettings(sceneID: "minimal", values: ["seconds": .bool(false), "scale": .number(1.18)]))
+    let image = try FrameRenderer.image(of: look, width: 1024, height: 1024, date: Calendar.current.startOfDay(for: Date()).addingTimeInterval(10 * 3600 + 9 * 60), motion: 40)
+    guard let file = CGImageDestinationCreateWithURL(output.appending(path: "icon.png") as CFURL, UTType.png.identifier as CFString, 1, nil) else { throw CocoaError(.fileWriteUnknown) }
+    CGImageDestinationAddImage(file, image, nil)
+    guard CGImageDestinationFinalize(file) else { throw CocoaError(.fileWriteUnknown) }
     exit(0)
 }
 if CommandLine.arguments.dropFirst(2).first == "effects" {

@@ -9,6 +9,9 @@ final class SettingsReader {
     private var last = AtmosSettings()
     private var onChange: (() -> Void)?
 
+    /// What was read last, without reading the file again.
+    var latest: AtmosSettings { lock.withLock { last } }
+
     func current() -> AtmosSettings {
         lock.withLock {
             do {

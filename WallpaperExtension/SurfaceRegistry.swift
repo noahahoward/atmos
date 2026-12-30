@@ -29,6 +29,8 @@ final class SurfaceRegistry {
     private static let teardownDelay = 10.0
     private var coverageTimer: (any DispatchSourceTimer)?
     private var menuBarText = MenuBarText.automatic
+    /// The scheduled look being shown, and when to look at the clock again.
+    private var scheduledLook: UUID?, nextScheduleCheck = Date.distantPast
 
     func start() {
         WallpaperLiveness.standard.answerQuestions(on: queue) { [self] in entries.values.contains { $0.watchedDisplay != nil } }
@@ -134,7 +136,17 @@ final class SurfaceRegistry {
         timer.resume()
     }
 
+    private func followSchedule() {
+        guard Date() >= nextScheduleCheck else { return }
+        nextScheduleCheck = Date().addingTimeInterval(5)
+        let settings = SettingsReader.shared.latest
+        guard settings.schedule.isOn, settings.scheduledLook()?.id != scheduledLook else { return }
+        extensionLog("schedule moved on")
+        applySettings()
+    }
+
     private func checkCoverage() {
+        followSchedule()
         let watched = entries.values.filter { entry in entry.watchedDisplay.map { CGDisplayIsAsleep($0) == 0 } ?? false }
         guard !watched.isEmpty else { return }
         let isUnlocked = Self.isScreenUnlocked()
@@ -169,6 +181,7 @@ final class SurfaceRegistry {
     private func applySettings() {
         let settings = SettingsReader.shared.current()
         menuBarText = settings.menuBarText
+        scheduledLook = settings.scheduledLook()?.id
         for entry in entries.values {
             entry.surface.setLook(settings.look(forDisplay: entry.displayUUID))
             entry.surface.setQuality(settings.quality)
