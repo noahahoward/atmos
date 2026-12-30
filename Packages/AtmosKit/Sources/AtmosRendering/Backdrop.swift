@@ -8,6 +8,10 @@ public struct FrameContext {
     public var localHour: Double
     /// Seconds of visible animation. Does not advance while paused, so motion never jumps.
     public var motion: Double
+    /// How far the view has moved to follow the pointer, as a share of the height for things of normal depth.
+    public var look = SIMD2<Float>()
+    /// Whether the user asked macOS for less motion.
+    public var isCalm = false
 }
 
 /// A full-screen scene. Implementations are used from one queue at a time.
@@ -31,6 +35,8 @@ public enum SceneCatalog {
     public static var clocks: [SceneDescriptor] { clockFaces.map(\.descriptor) }
 
     static func backdropType(_ id: String) -> any BackdropScene.Type { backdropTypes.first { $0.descriptor.id == id } ?? backdropTypes[0] }
+    /// Every effect, with parallax first because it is part of the scene itself.
+    public static var effects: [SceneDescriptor] { [Parallax.descriptor] + Effects.all.map(\.descriptor) }
     public static var widgets: [SceneDescriptor] { Widgets.all.map(\.descriptor) }
     /// For lists, even when the widget is from a newer version.
     public static func widgetName(_ id: String) -> String { widget(id)?.descriptor.name ?? "Unknown widget" }

@@ -653,3 +653,90 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         #expect(layout.snapped(CGPoint(x: 430, y: 700), extent: extent, to: []).x == 425)
     }
 }
+
+@Suite struct EffectTests {
+    static let ids = Effects.all.map(\.descriptor.id)
+    private func look(_ effects: [LayerSettings], motion: [String: OptionValue] = ["motion": .number(0)], clock: LayerSettings? = nil) -> Composition {
+        Composition(backdrop: LayerSettings(sceneID: "ridgeline", values: ["time": .text("day")].merging(motion) { $1 }), clock: clock, effects: effects)
+    }
+    private func draw(_ composition: Composition, at motion: Double = 3, _ change: (FrameRenderer) -> Void = { _ in }) throws -> [UInt8] {
+        let renderer = try FrameRenderer(composition: composition), buffer = try FrameRenderer.makeBuffer(from: FrameRenderer.makePool(width: 480, height: 300))
+        change(renderer)
+        try renderer.render(into: buffer, date: noon, motion: motion)
+        CVPixelBufferLockBaseAddress(buffer, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+        return Array(UnsafeRawBufferPointer(start: CVPixelBufferGetBaseAddress(buffer)!, count: CVPixelBufferGetBytesPerRow(buffer) * 300))
+    }
+    /// Whether people could see the difference. Effects also dither, which changes pixels by one.
+    private func differs(_ a: [UInt8], _ b: [UInt8]) -> Bool { zip(a, b).contains { abs(Int($0) - Int($1)) > 6 } }
+    /// A moment with a flash, for lightning.
+    private func moment(_ id: String, _ values: [String: OptionValue] = [:]) throws -> Double {
+        guard id == "lightning" else { return 3 }
+        let plain = try draw(look([]))
+        return try #require(stride(from: 0.0, to: 40, by: 0.25).first { time in differs(try! draw(look([LayerSettings(sceneID: id, values: values)]), at: time), plain) })
+    }
+
+    @Test func identifiersAreUnique() { #expect(Set(SceneCatalog.effects.map(\.id)).count == SceneCatalog.effects.count) }
+
+    @Test(arguments: ids) func everyEffectAndOptionShows(id: String) throws {
+        let descriptor = try #require(Effects.all.first { $0.descriptor.id == id }).descriptor, time = try moment(id)
+        let plain = try draw(look([]), at: time), before = try draw(look([LayerSettings(sceneID: id)]), at: time)
+        #expect(differs(before, plain))
+        for option in descriptor.options where option.id != "often" {
+            let candidates: [OptionValue] = switch option.kind {
+            case .toggle: [.bool(true), .bool(false)]
+            case .range(let range): [.number(range.lowerBound), .number(range.upperBound)]
+            default: [.text("#5BB8FF")]
+            }
+            #expect(try candidates.contains { differs(try draw(look([LayerSettings(sceneID: id, values: [option.id: $0])]), at: time), before) }, "\(option.id) has no effect on \(id)")
+        }
+    }
+
+    @Test(arguments: ["fog", "rain", "snow", "embers", "raindrops", "grain"]) func weatherMoves(id: String) throws {
+        #expect(differs(try draw(look([LayerSettings(sceneID: id)]), at: 3), try draw(look([LayerSettings(sceneID: id)]), at: 3.5)))
+    }
+
+    @Test func effectsStayBehindTheClock() throws {
+        // A solid white clock covers snow completely where it is fully opaque.
+        let clock = LayerSettings(sceneID: "numeral", values: ["weight": .number(1), "scale": .number(2)])
+        let without = try draw(look([], clock: clock)), with = try draw(look([LayerSettings(sceneID: "color", values: ["brightness": .number(-1)])], clock: clock))
+        let white = without.indices.filter { $0 % 4 < 3 && without[$0] == 255 }
+        #expect(white.count > 5000)
+        #expect(white.filter { with[$0] == 255 }.count > white.count * 95 / 100)
+    }
+
+    @Test func unknownEffectsAreIgnored() throws { #expect(try draw(look([LayerSettings(sceneID: "future")])) == draw(look([]))) }
+
+    @Test func lightningNeverFlashesFasterThanIsSafe() throws {
+        // Count rises in average brightness over a minute at the most frequent setting.
+        let storm = look([LayerSettings(sceneID: "lightning", values: ["often": .number(1), "strength": .number(1)])])
+        let renderer = try FrameRenderer(composition: storm), pool = try FrameRenderer.makePool(width: 64, height: 40)
+        var rises: [Double] = [], last = 0.0, isUp = false
+        for frame in 0..<1800 {
+            let time = Double(frame) / 30, buffer = try FrameRenderer.makeBuffer(from: pool)
+            try renderer.render(into: buffer, date: noon, motion: time)
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            let bytes = UnsafeRawBufferPointer(start: CVPixelBufferGetBaseAddress(buffer)!, count: CVPixelBufferGetBytesPerRow(buffer) * 40)
+            let level = Double(bytes.reduce(0) { $0 + Int($1) }) / Double(bytes.count)
+            CVPixelBufferUnlockBaseAddress(buffer, .readOnly)
+            if frame > 0, level > last + 1, !isUp { rises.append(time); isUp = true } else if level < last { isUp = false }
+            last = level
+        }
+        #expect(rises.count > 5)
+        for start in rises { #expect(rises.filter { $0 >= start && $0 < start + 1 }.count <= 2) }
+    }
+
+    @Test func parallaxFollowsThePointerUnlessCalm() throws {
+        let clock = LayerSettings(sceneID: "numeral"), deep = look([LayerSettings(sceneID: "parallax")], clock: clock), flat = look([], clock: clock)
+        let still = try draw(deep), left = try draw(deep) { $0.pointer = SIMD2(-1, 0) }, right = try draw(deep) { $0.pointer = SIMD2(1, 0) }
+        #expect(try still == draw(flat))
+        #expect(Set([still, left, right]).count == 3)
+        #expect(try draw(deep) { $0.pointer = SIMD2(1, 0); $0.isCalm = true } == still)
+        #expect(try draw(flat) { $0.pointer = SIMD2(1, 0) } == still)
+    }
+
+    @Test(arguments: SceneCatalog.backdrops.map(\.id)) func everySceneHasDepth(id: String) throws {
+        let scene = Composition(backdrop: LayerSettings(sceneID: id), clock: nil, effects: [LayerSettings(sceneID: "parallax")])
+        #expect(try draw(scene) != draw(scene) { $0.pointer = SIMD2(1, 1) })
+    }
+}

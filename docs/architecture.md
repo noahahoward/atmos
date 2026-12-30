@@ -59,6 +59,12 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   tints that strip instead (`MenuBarText`), in a deeper shade of the scene's own color and exactly as tall as the menu bar. Only while windows
   fill the display or something hides the strip; on an empty desktop the tint would show and macOS chooses well by itself.
   Behind another app's cover the strip is solid black or white, because it slides over that cover when desktops change. Measured on macOS 27.3.1: the text changed within two seconds.
+- **All effects share one shader and one pass** (`EffectLayer`). Each `Effect` supplies a piece of it, and one that is off costs a
+  comparison, so nothing compiles while choosing. The scene is first drawn into a texture that effects can bend and blur.
+  At 4112x2658 on an M5 Max an effect adds about 0.2 to 1.4 ms; all of them with a glass clock take 7.2 ms per frame.
+- **Parallax is part of the scenes, not a sliding picture.** Scenes get `look`, how far the view has moved, and move near things
+  more than far ones. Clocks and widgets stay still in the editor so that their handles match.
+- **Lightning stays far below three flashes a second**, the limit for photosensitive epilepsy, and a test checks it.
 - **Settings only ever gain optional keys**, so files from older versions keep loading.
 
 ## Known limitations

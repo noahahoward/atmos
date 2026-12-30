@@ -34,6 +34,11 @@ struct ScenePreview: NSViewRepresentable {
                 do {
                     let created = try WallpaperSurface(look: look, quality: quality, size: CGSize(width: 640, height: 400), scale: 2)
                     layer?.addSublayer(created.root)
+                    created.setCalm(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                    created.setPointerSource(movesFaces: false) {
+                        guard let screen = CGDisplayBounds(CGMainDisplayID()) as CGRect?, let at = CGEvent(source: nil)?.location else { return .zero }
+                        return SIMD2(Float(at.x / screen.width * 2 - 1), Float(1 - at.y / screen.height * 2)).clamped(lowerBound: SIMD2(repeating: -1), upperBound: SIMD2(repeating: 1))
+                    }
                     surface = created
                     needsLayout = true
                 } catch { setAccessibilityLabel("Preview unavailable: \(error)") }

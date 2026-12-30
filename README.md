@@ -44,6 +44,12 @@ This changes a macOS setting, so turn it off again before you remove Atmos.
 Choose **Lock Screen** at the top of the controls and turn on **Different from desktop**. For a clock on the lock screen
 only, then choose **Desktop** and turn off **Show clock**. The screen saver uses the lock screen's look.
 
+### Add effects
+
+Under **Effects**, switch on any mix of parallax, fog, rain, lightning, snow, embers, raindrops on glass, color, vignette and
+film grain. They work over every scene, behind the clock. If **Reduce Motion** is on in macOS, parallax is off and lightning
+flashes once instead of twice.
+
 ### Add widgets
 
 Under **Widgets**, choose **Add Widget**, then drag it into place in the preview. The desktop and lock

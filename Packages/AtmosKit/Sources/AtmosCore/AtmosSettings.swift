@@ -34,14 +34,19 @@ public struct Composition: Codable, Hashable, Sendable {
     public var clock: LayerSettings?
     /// Bottom to top.
     public var widgets: [WidgetSettings]
-    public init(backdrop: LayerSettings, clock: LayerSettings?, widgets: [WidgetSettings] = []) { self.backdrop = backdrop; self.clock = clock; self.widgets = widgets }
+    /// The effects that are on. Their order here does not matter.
+    public var effects: [LayerSettings]
+    public init(backdrop: LayerSettings, clock: LayerSettings?, widgets: [WidgetSettings] = [], effects: [LayerSettings] = []) {
+        self.backdrop = backdrop; self.clock = clock; self.widgets = widgets; self.effects = effects
+    }
 
-    /// Widgets arrived after version 0.2.0.
+    /// Widgets and effects arrived after version 0.2.0.
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         backdrop = try values.decode(LayerSettings.self, forKey: .backdrop)
         clock = try values.decodeIfPresent(LayerSettings.self, forKey: .clock)
         widgets = try values.decodeIfPresent([WidgetSettings].self, forKey: .widgets) ?? []
+        effects = try values.decodeIfPresent([LayerSettings].self, forKey: .effects) ?? []
     }
 
     public static let standard = Composition(backdrop: LayerSettings(sceneID: "ridgeline"), clock: LayerSettings(sceneID: "numeral"))

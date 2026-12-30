@@ -43,6 +43,9 @@ public final class WallpaperSurface: @unchecked Sendable {
     private var pace = Pace()
     private var lastError: String?
     private var dateSource: @Sendable () -> Date = { Date() }
+    private var pointerSource: (@Sendable () -> SIMD2<Float>)?
+    private var pointer = SIMD2<Float>()
+    private var isCalm = false, movesFaces = true
 
     /// - Parameter displayID: when set, drawing follows that display, and stops while it sleeps.
     public init(look: Look, quality: Quality = Quality(), size: CGSize, scale: CGFloat, displayID: CGDirectDisplayID? = nil, state: PlaybackState = .init()) throws {
@@ -151,6 +154,14 @@ public final class WallpaperSurface: @unchecked Sendable {
     public func setDateSource(_ source: @escaping @Sendable () -> Date) {
         queue.async { [self] in dateSource = source; redrawIfStopped() }
     }
+
+    /// Where the pointer is, see `FrameRenderer.pointer`. Asked only while a look follows it.
+    public func setPointerSource(movesFaces: Bool = true, _ source: @escaping @Sendable () -> SIMD2<Float>) {
+        queue.async { [self] in pointerSource = source; self.movesFaces = movesFaces }
+    }
+
+    /// For people who asked macOS for less motion: no parallax, and gentler lightning.
+    public func setCalm(_ isCalm: Bool) { queue.async { [self] in self.isCalm = isCalm; redrawIfStopped() } }
 
     /// Keeps the clock clear of controls floating over the right edge of a preview.
     public func setClockTrailingInset(_ points: CGFloat) {
@@ -291,6 +302,11 @@ public final class WallpaperSurface: @unchecked Sendable {
         let step = Float(min(elapsed / Self.fadeSeconds, 1))
         lockAmount = state.showsLockLook ? min(lockAmount + step, 1) : max(lockAmount - step, 0)
 
+        // Eases toward the pointer, so the view glides.
+        if let pointerSource, desktop.followsPointer || lock?.followsPointer == true {
+            pointer += (pointerSource() - pointer) * Float(1 - exp(-min(elapsed, 0.25) * 6))
+        }
+        for renderer in [desktop, lock] { renderer?.isCalm = isCalm; renderer?.movesFaces = movesFaces; renderer?.pointer = pointer }
         // Both looks, since both show while one fades into the other.
         for renderer in [desktop, lock] { renderer?.isLocked = state.hidesPrivateDetails }
         // There is no menu bar on the lock screen, so its look needs no shade.

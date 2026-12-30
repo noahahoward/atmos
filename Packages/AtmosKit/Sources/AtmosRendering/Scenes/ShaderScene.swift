@@ -34,6 +34,7 @@ final class ShaderScene<Definition: ShaderDefinition>: BackdropScene {
         var p: SIMD4<Float>
         var size: SIMD2<Float>
         var t, phase, hour, brightness: Float
+        var look: SIMD2<Float>
     }
 
     private let pipeline: any MTLRenderPipelineState
@@ -46,7 +47,7 @@ final class ShaderScene<Definition: ShaderDefinition>: BackdropScene {
         \(Definition.shader)
         }
         fragment float4 sceneFragment(float4 position [[position]], constant Uniforms &u [[buffer(0)]]) {
-            float2 p = float2(position.x, u.size.y - position.y) / u.size.y;
+            float2 p = float2(position.x, u.size.y - position.y) / u.size.y + u.look;
             float3 color = scene(p, u.size.x / u.size.y, 1 / u.size.y, u) * u.brightness;
             color += (hash(int2(position.xy)) - 0.5) / 255;  // hides banding
             return float4(saturate(color), 1);
@@ -66,7 +67,7 @@ final class ShaderScene<Definition: ShaderDefinition>: BackdropScene {
         let colors = ScenePalette.colors(options.text("palette")).map { SIMD4(Float($0.red), Float($0.green), Float($0.blue), 1) }
         var uniforms = Uniforms(colors: (colors[0], colors[1], colors[2], colors[3], colors[4]), p: Definition.parameters(options), size: context.size,
                                 t: Float(loop * 256), phase: Float((loop * SceneLoop.turns).truncatingRemainder(dividingBy: 1) * 2 * .pi),
-                                hour: Float(Definition.followsDaylight ? hour : context.localHour), brightness: Float(brightness))
+                                hour: Float(Definition.followsDaylight ? hour : context.localHour), brightness: Float(brightness), look: context.look)
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -79,7 +80,7 @@ enum SceneLoop {
     /// Whole turns of `phase` in one loop.
     static let turns = 100.0
     static let shader = """
-    struct Uniforms { float4 colors[5]; float4 p; float2 size; float t, phase, hour, brightness; };
+    struct Uniforms { float4 colors[5]; float4 p; float2 size; float t, phase, hour, brightness; float2 look; };
 
     /// The palette as a continuous strip, 0 to 1.
     static float3 ramp(constant Uniforms &u, float x) {

@@ -21,6 +21,7 @@ final class Ridgeline: BackdropScene {
         var size: SIMD2<Float>
         var drift: SIMD2<Float>
         var stars, mist, twinkle, isDay: Float
+        var look: SIMD2<Float>
     }
 
     private let pipeline: any MTLRenderPipelineState
@@ -48,7 +49,7 @@ final class Ridgeline: BackdropScene {
                         daylight.isDay ? 0.026 : 0.019, daylight.isDay ? 1 : 0.35),
             size: context.size, drift: SIMD2(wrapped(0.035), wrapped(0.021)),
             stars: Float(palette.stars), mist: Float(options.number("mist")),
-            twinkle: Float((drift * 0.6).truncatingRemainder(dividingBy: 2 * .pi)), isDay: daylight.isDay ? 1 : 0)
+            twinkle: Float((drift * 0.6).truncatingRemainder(dividingBy: 2 * .pi)), isDay: daylight.isDay ? 1 : 0, look: context.look)
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -59,6 +60,7 @@ final class Ridgeline: BackdropScene {
         float4 zenith, horizon, far, near, light, body;
         float2 size, drift;
         float stars, mist, twinkle, isDay;
+        float2 look;
     };
 
     static float ridgeHeight(float x, float depth, float layer) {
@@ -71,7 +73,7 @@ final class Ridgeline: BackdropScene {
     fragment float4 ridgeline(float4 position [[position]], constant Uniforms &u [[buffer(0)]]) {
         float aspect = u.size.x / u.size.y;
         float2 uv = float2(position.x / u.size.x, 1 - position.y / u.size.y);
-        float2 p = float2(uv.x * aspect, uv.y);
+        float2 p = float2(uv.x * aspect, uv.y) + u.look * 0.15;  // The sky is far away.
         float pixel = 1 / u.size.y;
 
         float3 color = mix(u.horizon.rgb, u.zenith.rgb, smoothstep(0.26, 1.0, uv.y));
@@ -102,14 +104,16 @@ final class Ridgeline: BackdropScene {
         const int layers = 6;
         for (int i = 0; i < layers; i++) {
             float depth = float(i) / float(layers - 1);
-            float height = ridgeHeight(p.x, depth, float(i));
+            // Nearer ridges move more.
+            float2 near = float2(uv.x * aspect, uv.y) + u.look * mix(0.3, 2.2, depth);
+            float height = ridgeHeight(near.x, depth, float(i)) - (near.y - uv.y);
             float inside = smoothstep(-pixel, pixel, height - uv.y);
             if (inside <= 0) continue;
             float below = height - uv.y;
             float3 rock = mix(mix(u.horizon.rgb, u.far.rgb, 0.55), u.near.rgb, pow(depth, 0.85));
             float lit = exp(-below * 55) * exp(-abs(p.x - body.x) * 1.6) * u.body.w;
             rock += u.light.rgb * lit * 0.16 * (1 - depth * 0.6);
-            float drift = fbm(float2(p.x * 2.2 + u.drift.x * (1 + floor(depth * 3)) + float(i) * 11, uv.y * 7 + float(i) * 5), 4);
+            float drift = fbm(float2(near.x * 2.2 + u.drift.x * (1 + floor(depth * 3)) + float(i) * 11, uv.y * 7 + float(i) * 5), 4);
             float fog = smoothstep(0.0, 0.20, below) * smoothstep(0.18, 0.72, drift) * u.mist * mix(1.0, 0.42, depth);
             rock = mix(rock, mix(u.horizon.rgb, u.far.rgb, 0.35), saturate(fog));
             color = mix(color, rock, inside);

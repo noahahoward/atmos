@@ -125,7 +125,7 @@ enum Orbs: ShaderDefinition {
     static let shader = """
     float3 color = mix(u.colors[0].rgb * 0.8, u.colors[1].rgb * 0.75, smoothstep(0.0, 1.2, 1.1 - p.y + 0.3 * sin(p.x * 1.3 + u.phase)));
     for (int layer = 0; layer < 3; layer++) {
-        float2 g = p * (2.0 + 1.6 * layer) + float2(layer * 17, layer * 29 - u.t * (1 + layer));
+        float2 g = (p + u.look * (1.5 - layer)) * (2.0 + 1.6 * layer) + float2(layer * 17, layer * 29 - u.t * (1 + layer));
         int2 cell = int2(floor(g));
         for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
             int2 c = cell + int2(x, y);
@@ -161,7 +161,7 @@ enum Planet: ShaderDefinition {
     float3 sun = normalize(float3(sin(angle) * 0.95, 0.35 + 0.35 * cos(angle), cos(angle) + 0.12));
     float3 color = float3(0.004, 0.006, 0.013);
 
-    float2 grid = p * 130;
+    float2 grid = (p - u.look * 0.7) * 130;  // Stars are far away.
     int2 cell = int2(floor(grid));
     float seed = hash(cell);
     if (seed > 0.975) {

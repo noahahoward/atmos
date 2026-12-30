@@ -34,6 +34,10 @@ final class SurfaceRegistry {
         WallpaperLiveness.standard.answerQuestions(on: queue) { [self] in entries.values.contains { $0.watchedDisplay != nil } }
         CalendarStore.shared.requestAccessWhenAppHasIt()
         SettingsReader.shared.observe { [self] in queue.async { self.applySettings() } }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: nil) { [self] _ in
+            let isCalm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+            queue.async { self.entries.values.forEach { $0.surface.setCalm(isCalm) } }
+        }
         for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [self] _ in
                 queue.async { self.entries.values.forEach { Self.applyPower(to: $0.surface) } }
@@ -65,6 +69,8 @@ final class SurfaceRegistry {
                 surface.setPlayback { $0.mayShowPrivateDetails = isUnlocked }
                 menuBarText = settings.menuBarText
                 surface.setMenuBarText(menuBarText)
+                surface.setCalm(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
+                if let displayID = destination.displayID, !destination.isPreview { surface.setPointerSource { Self.pointer(on: displayID) } }
                 context.layer = surface.root
                 CATransaction.flush()
                 entries[id] = Entry(context: context, surface: surface, displayUUID: uuid,
@@ -175,6 +181,14 @@ final class SurfaceRegistry {
     private static func isScreenUnlocked() -> Bool {
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any], session[kCGSessionOnConsoleKey as String] as? Bool == true else { return false }
         return session["CGSSessionScreenIsLocked"] as? Bool != true
+    }
+
+    /// -1 to 1 from the middle of the display to its edges, and at the edge while the pointer is on another display.
+    private static func pointer(on display: CGDirectDisplayID) -> SIMD2<Float> {
+        let bounds = CGDisplayBounds(display)
+        guard bounds.width > 0, bounds.height > 0, let at = CGEvent(source: nil)?.location else { return .zero }
+        func share(_ value: CGFloat, _ start: CGFloat, _ length: CGFloat) -> Float { Float(min(max((value - start) / length * 2 - 1, -1), 1)) }
+        return SIMD2(share(at.x, bounds.minX, bounds.width), -share(at.y, bounds.minY, bounds.height))
     }
 
     private static func applyPower(to surface: WallpaperSurface) {

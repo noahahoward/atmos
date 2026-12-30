@@ -68,7 +68,7 @@ final class FaceLayer {
     }
 
     /// Updates the layers that changed. Call before any render pass begins.
-    func place(_ face: any ClockFace, _ settings: LayerSettings, at place: FacePlacement, date: Date, readings: SystemReadings, size: SIMD2<Float>,
+    func place(_ face: any ClockFace, _ settings: LayerSettings, at place: FacePlacement, shift: SIMD2<Float> = .zero, date: Date, readings: SystemReadings, size: SIMD2<Float>,
                in buffer: any MTLCommandBuffer) throws -> Placed {
         let plan = Self.plan(face, settings, date: date, readings: readings, size: size), options = plan.options, reference = plan.reference
         for (part, key) in plan.keys where key != layers[part]?.key {
@@ -77,11 +77,14 @@ final class FaceLayer {
             }
             if key.content != nil { redrawCount += 1 }
         }
-        let frame = switch place {
+        var frame = switch place {
         case .named(let inset):
             Self.frame(of: SIMD2(Float(plan.width), Float(plan.height)), position: options.text("position"), in: SIMD2(max(size.x - inset, 1), size.y), reference: reference)
         case .frame(let rect): SIMD4(Float(rect.minX).rounded(), Float(rect.minY).rounded(), Float(rect.width), Float(rect.height))
         }
+        // Whole pixels keep text sharp, so only a moving view leaves them.
+        frame.x += shift.x
+        frame.y += shift.y
         let look = GlassMaterial.Look(tint: face.glassTint(options), frost: options.number("frost"), depth: options.number("depth"), reference: reference)
         return Placed(layers: layers, look: look, halo: options.color("color").halo, frame: frame)
     }
