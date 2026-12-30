@@ -79,6 +79,11 @@ public final class WallpaperSurface: @unchecked Sendable {
         }
     }
 
+    /// For tests: what widgets are told about this Mac.
+    func setReadings(_ readings: @escaping @Sendable (SystemReadings.Needs) -> SystemReadings) {
+        queue.async { [self] in for renderer in [desktop, lock] { renderer?.readings = readings } }
+    }
+
     public func setQuality(_ quality: Quality) {
         queue.async { [self] in
             state.frameRateLimit = quality.frameRate.map { max($0, 1) }
@@ -150,6 +155,21 @@ public final class WallpaperSurface: @unchecked Sendable {
 
     /// The most recent frame. The pool never reuses it while the caller holds it.
     public func currentFrame() -> CVPixelBuffer? { queue.sync { lastPixels } }
+
+    /// A frame macOS may keep and show anywhere, even while locked, so it never holds private details.
+    public func snapshot() -> CVPixelBuffer? {
+        queue.sync {
+            let main = lockAmount > 0 ? lock ?? desktop : desktop
+            guard main.showsPrivateDetails, !main.isLocked else { return lastPixels }
+            main.isLocked = true
+            defer { main.isLocked = false }
+            do {
+                let pixels = try FrameRenderer.makeBuffer(from: pool)
+                try main.render(into: pixels, date: dateSource(), motion: motion)
+                return pixels
+            } catch { report(error); return nil }
+        }
+    }
 
     // MARK: - On `queue`
 
@@ -229,6 +249,8 @@ public final class WallpaperSurface: @unchecked Sendable {
         let step = Float(min(elapsed / Self.fadeSeconds, 1))
         lockAmount = state.showsLockLook ? min(lockAmount + step, 1) : max(lockAmount - step, 0)
 
+        // Both looks, since both show while one fades into the other.
+        for renderer in [desktop, lock] { renderer?.isLocked = state.showsLockLook }
         let date = dateSource(), pixels = try FrameRenderer.makeBuffer(from: pool)
         let main = lockAmount > 0 ? lock ?? desktop : desktop
         var overlay: (pixels: CVPixelBuffer, opacity: Float)?

@@ -58,6 +58,19 @@ final class AppModel {
         set { if editsLockScreen, look.lock != nil { look.lock = newValue } else { look.desktop = newValue } }
     }
 
+    private(set) var calendarAccess = CalendarStore.access
+
+    func requestCalendarAccess() {
+        Task {
+            calendarAccess = await CalendarStore.shared.requestAccess()
+            if case .events = calendarAccess { CalendarStore.postAllowed() }
+        }
+    }
+
+    func openCalendarPrivacy() {
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
+    }
+
     static let mostWidgets = 12
     var selectedWidget: UUID?
 
@@ -69,6 +82,7 @@ final class AppModel {
         let widget = WidgetSettings(layer: LayerSettings(sceneID: sceneID), x: spot.0, y: spot.1)
         composition.widgets.append(widget)
         selectedWidget = widget.id
+        if sceneID == "calendar" { requestCalendarAccess() }
     }
 
     func updateWidget(_ id: UUID, _ change: (inout WidgetSettings) -> Void) {
@@ -132,6 +146,10 @@ final class AppModel {
     }
 
     private func refresh() {
+        if calendarAccess != CalendarStore.access {
+            calendarAccess = CalendarStore.access
+            CalendarStore.shared.refresh()
+        }
         displays = NSScreen.screens.compactMap { screen in
             guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
                   let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }

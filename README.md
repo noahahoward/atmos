@@ -52,6 +52,9 @@ screen can each have their own.
 Weather and Forecast get their data from [Open-Meteo](https://open-meteo.com). Atmos goes online only for these, and sends
 only the city you search for and choose. The other widgets work offline.
 
+Calendar needs your permission in macOS. Your events stay on your Mac, and while it is locked the widget shows only "Busy"
+and the time, unless you choose to show names. macOS may ask for permission again after you update Atmos.
+
 ## About
 
 This is an early version with 9 animated scenes and 20 [clock faces](docs/clock-faces.md), in solid color or Liquid Glass.

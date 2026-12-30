@@ -74,6 +74,7 @@ struct WidgetSection: View {
                                 set: { values in model.updateWidget(widget.id) { $0.layer.values = values } }))
                         }
                     }
+                    if widget.layer.sceneID == "calendar" { CalendarAccess(model: model) }
                     Button("Remove Widget", role: .destructive) { model.removeWidget(widget.id) }
                 }
             }
@@ -83,6 +84,24 @@ struct WidgetSection: View {
             .disabled(model.composition.widgets.count >= AppModel.mostWidgets)
         } header: { Text("Widgets") } footer: {
             if !model.composition.widgets.isEmpty { Text("Drag widgets in the preview to move them.") }
+        }
+    }
+}
+
+/// Whether Atmos may read the calendar, and what to do when it may not.
+private struct CalendarAccess: View {
+    let model: AppModel
+
+    var body: some View {
+        switch model.calendarAccess {
+        case .notAsked:
+            Button("Allow Calendar Access…") { model.requestCalendarAccess() }
+            Text("macOS will ask you. Events stay on this Mac.").font(.caption).foregroundStyle(.secondary)
+        case .denied:
+            Text("Atmos can't see your calendar. Turn it on in Privacy & Security settings.").font(.callout).foregroundStyle(.secondary)
+            Button("Open Calendar Privacy Settings") { model.openCalendarPrivacy() }
+        case .events:
+            Text("Events stay on this Mac. While it is locked, only \"Busy\" and the time show, unless you choose to show names.").font(.caption).foregroundStyle(.secondary)
         }
     }
 }

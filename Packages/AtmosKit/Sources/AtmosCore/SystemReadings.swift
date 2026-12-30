@@ -18,14 +18,28 @@ public struct SystemReadings: Hashable, Sendable {
     /// nil on a Mac without a battery.
     public var battery: Battery?
     public var weather: [Place: Weather]
-    public init(battery: Battery? = nil, weather: [Place: Weather] = [:]) { self.battery = battery; self.weather = weather }
+    /// nil until it has been read.
+    public var calendar: CalendarReading?
+    /// Whether anyone could be looking: the screen is locked or showing the screen saver.
+    public var isLocked = false
+
+    public init(battery: Battery? = nil, weather: [Place: Weather] = [:], calendar: CalendarReading? = nil) {
+        self.battery = battery; self.weather = weather; self.calendar = calendar
+    }
+
+    /// What the widgets being shown have to know. Anything else is left alone.
+    public struct Needs: Hashable, Sendable {
+        public var places: [Place], calendar: Bool
+        public init(places: [Place] = [], calendar: Bool = false) { self.places = places; self.calendar = calendar }
+    }
 
     private static let cache = OSAllocatedUnfairLock<(readings: SystemReadings, time: ContinuousClock.Instant)?>(initialState: nil)
 
     /// Cheap enough to ask for on every frame: this Mac is read at most every five seconds, and weather updates on its own.
-    public static func latest(places: [Place] = []) -> SystemReadings {
+    public static func latest(_ needs: Needs = Needs()) -> SystemReadings {
         var readings = ofThisMac()
-        for place in places { readings.weather[place] = WeatherStore.shared.latest(for: place) }
+        if needs.calendar { readings.calendar = CalendarStore.shared.latest() }
+        for place in needs.places { readings.weather[place] = WeatherStore.shared.latest(for: place) }
         return readings
     }
 

@@ -81,6 +81,18 @@ struct Canvas {
         return min(size, size * width / max(CTLineGetBoundsWithOptions(line, .useGlyphPathBounds).width, 1))
     }
 
+    /// `string`, cut short with an ellipsis if it is wider than `width`.
+    func shortened(_ string: String, size: CGFloat, weight: NSFont.Weight, face: String, width: CGFloat) -> String {
+        func fits(_ text: String) -> Bool {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: Typeface.font(face, size, weight)]))
+            return CTLineGetTypographicBounds(line, nil, nil, nil) <= width
+        }
+        var kept = String(string.map { $0.isNewline ? " " : $0 }.prefix(120))
+        guard !fits(kept) else { return kept }
+        while !kept.isEmpty, !fits(kept + "…") { kept.removeLast() }
+        return kept.trimmingCharacters(in: .whitespaces) + "…"
+    }
+
     /// Text that follows the rim and never reads upside down.
     func rimText(_ string: String, turn: Double, distance: Double, size: Double, weight: NSFont.Weight = .medium, face: String = "sans", _ color: CGColor) {
         let t = turn - turn.rounded(.down)

@@ -3,6 +3,7 @@
 <plist version="1.0"><dict>
 	<key>com.apple.security.app-sandbox</key><true/>
 	<key>com.apple.security.network.client</key><true/>
+	<key>com.apple.security.personal-information.calendars</key><true/>
 	<key>com.apple.security.temporary-exception.files.home-relative-path.read-only</key>
 	<array><string>/Library/Application Support/Atmos/</string></array>
 </dict></plist>

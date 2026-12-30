@@ -27,6 +27,7 @@ final class SurfaceRegistry {
 
     func start() {
         WallpaperLiveness.standard.answerQuestions(on: queue) { [self] in entries.values.contains { $0.watchedDisplay != nil } }
+        CalendarStore.shared.requestAccessWhenAppHasIt()
         SettingsReader.shared.observe { [self] in queue.async { self.applySettings() } }
         for name in [Notification.Name.NSProcessInfoPowerStateDidChange, ProcessInfo.thermalStateDidChangeNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [self] _ in
@@ -96,7 +97,7 @@ final class SurfaceRegistry {
     func currentFrame(_ id: UUID?, reply: @escaping (CVPixelBuffer?) -> Void) {
         queue.async { [self] in
             let entry = id.flatMap { entries[$0] } ?? (entries.count == 1 ? entries.values.first : nil)
-            reply(entry?.surface.currentFrame())
+            reply(entry?.surface.snapshot())
         }
     }
 

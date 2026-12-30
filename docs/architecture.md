@@ -51,6 +51,9 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
 - **Widgets read this Mac through `SystemReadings`**, which refreshes at most every five seconds.
 - **Weather is fetched by whichever process draws it**, so it stays current with the app closed. `WeatherStore` updates every
   30 minutes, retries sooner after a failure, and drops weather older than three hours rather than show it as current.
+- **Private details follow the lock, not the look.** The renderer is told when the screen is locked or showing the screen
+  saver, and the Calendar widget then draws "Busy" even if the lock screen shares the desktop's look. Snapshots handed to
+  macOS are always drawn that way, since macOS decides where they appear. Events are never logged or saved.
 - **Settings only ever gain optional keys**, so files from older versions keep loading.
 
 ## Known limitations

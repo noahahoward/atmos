@@ -178,6 +178,42 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         surface.stop()
     }
 
+    @Test func namesNeverReachTheLockScreenOrSnapshots() async throws {
+        // Two surfaces that differ only in the event's name. Both share the desktop's look with the lock screen.
+        func calendar(_ title: String) throws -> WallpaperSurface {
+            let surface = try surface()
+            surface.setDateSource { noon }
+            surface.setReadings { _ in
+                SystemReadings(calendar: .events([CalendarEvent(title: title, start: noon.addingTimeInterval(600), end: noon.addingTimeInterval(1800))]))
+            }
+            let widget = WidgetSettings(layer: LayerSettings(sceneID: "calendar", values: ["scale": .number(2)]), x: 0.5, y: 0.5)
+            surface.setLook(Look(Composition(backdrop: Self.still, clock: nil, widgets: [widget])))
+            return surface
+        }
+        func bytes(_ frame: CVPixelBuffer?) throws -> Data {
+            let frame = try #require(frame)
+            CVPixelBufferLockBaseAddress(frame, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+            return Data(bytes: CVPixelBufferGetBaseAddress(frame)!, count: CVPixelBufferGetBytesPerRow(frame) * CVPixelBufferGetHeight(frame))
+        }
+        let first = try calendar("Oncology"), second = try calendar("Lunch")
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try bytes(first.currentFrame()) != bytes(second.currentFrame()))
+        #expect(try bytes(first.snapshot()) == bytes(second.snapshot()))
+        // The desktop goes on showing names after a snapshot.
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try bytes(first.currentFrame()) != bytes(second.currentFrame()))
+        for surface in [first, second] { surface.setPlayback { $0.mode = .locked } }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(try bytes(first.currentFrame()) == bytes(second.currentFrame()))
+        // Covered by windows, the desktop barely draws, yet locking must still hide names at once.
+        for surface in [first, second] { surface.setPlayback { $0.mode = .desktop; $0.isCovered = true } }
+        try await Task.sleep(for: .milliseconds(100))
+        for surface in [first, second] { surface.setPlayback { $0.isActive = false; $0.mode = .locked } }
+        #expect(try bytes(first.currentFrame()) == bytes(second.currentFrame()))
+        first.stop(); second.stop()
+    }
+
     @Test func qualityLimitsRateAndSize() async throws {
         let surface = try surface()
         surface.setQuality(Quality(frameRate: 30, resolution: 0.5))
@@ -360,7 +396,11 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
     static let ids = SceneCatalog.widgets.map(\.id)
     private static let reading = SystemReadings(battery: .init(percent: 64, minutesLeft: 190), weather: [
         Place("Paris|48.85|2.35")!: sample(12), Place("Oslo|59.91|10.75")!: sample(-3),
-    ])
+    ], calendar: .events([
+        CalendarEvent(title: "Dentist", start: noon.addingTimeInterval(-600), end: noon.addingTimeInterval(1800), color: RGB(1, 0, 0)),
+        CalendarEvent(title: "Dinner", start: noon.addingTimeInterval(9 * 3600), end: noon.addingTimeInterval(10 * 3600)),
+        CalendarEvent(title: "Trip", start: Calendar.current.startOfDay(for: noon).addingTimeInterval(86_400), end: noon.addingTimeInterval(86_400), isAllDay: true),
+    ]))
     private static func sample(_ temperature: Double) -> Weather {
         let start = Calendar.current.startOfDay(for: noon), skies: [Weather.Sky] = [.rain, .clear, .snow, .thunder, .fog, .partlyCloudy, .cloudy]
         return Weather(temperature: temperature, sky: .partlyCloudy, isDay: true, days: skies.enumerated().map {
@@ -393,13 +433,19 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
             var base = base(id)
             if let condition = option.shownWhen { base[condition.option] = condition.value }
             let candidates: [OptionValue] = switch option.kind {
+            case .toggle: [.bool(true), .bool(false)]
             case .range(let range): [.number(range.lowerBound), .number(range.upperBound)]
             case .choice(let choices): choices.map { .text($0.id) }
             case .place: [.text("Oslo|59.91|10.75")]
             default: [.text("#5BB8FF")]
             }
-            let evening = noon.addingTimeInterval(8 * 3600), before = try draw(renderer([widget(id, base)]), date: evening)
-            #expect(try candidates.contains { try draw(renderer([widget(id, base.merging([option.id: $0]) { $1 })]), date: evening) != before }, "\(option.id) has no effect on \(id)")
+            func look(_ values: [String: OptionValue]) throws -> Data {
+                let renderer = try renderer([widget(id, values)])
+                renderer.isLocked = option.id == "lockNames"
+                return try draw(renderer, date: noon.addingTimeInterval(8 * 3600))
+            }
+            let before = try look(base)
+            #expect(try candidates.contains { try look(base.merging([option.id: $0]) { $1 }) != before }, "\(option.id) has no effect on \(id)")
         }
     }
 
@@ -418,6 +464,33 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         #expect(Widgets.batteryStatus(.init(percent: 40, minutesLeft: 125)) == "2 h 5 min left")
         #expect(Widgets.batteryStatus(.init(percent: 40, isCharging: true, isPluggedIn: true, minutesLeft: 45)) == "Full in 45 min")
         #expect(Widgets.batteryStatus(.init(percent: 100, isPluggedIn: true)) == "Charged")
+    }
+
+    @Test func lockedCalendarDependsOnlyOnTimes() throws {
+        // Two calendars that differ in every private detail must look identical while locked.
+        func events(_ title: String, _ color: RGB) -> SystemReadings {
+            SystemReadings(calendar: .events([CalendarEvent(title: title, start: noon.addingTimeInterval(600), end: noon.addingTimeInterval(1800), color: color)]))
+        }
+        func look(_ readings: SystemReadings, locked: Bool, _ values: [String: OptionValue] = [:]) throws -> Data {
+            let renderer = try renderer([widget("calendar", values)], readings: readings)
+            renderer.isLocked = locked
+            return try draw(renderer)
+        }
+        let first = events("Oncology", RGB(1, 0, 0)), second = events("Lunch", RGB(0, 0, 1)), shown: [String: OptionValue] = ["lockNames": .bool(true)]
+        #expect(try look(first, locked: true) == look(second, locked: true))
+        #expect(try look(first, locked: false) != look(second, locked: false))
+        #expect(try look(first, locked: true, shown) != look(second, locked: true, shown))
+        // Drawn unlocked first, then locked: nothing private may linger in a cached layer.
+        let running = try renderer([widget("calendar")], readings: first)
+        _ = try draw(running)
+        running.prepareFaces(for: noon.addingTimeInterval(1), width: 960, height: 600)
+        running.isLocked = true
+        #expect(try draw(running) == look(second, locked: true))
+    }
+
+    @Test func calendarExplainsWhatIsMissing() throws {
+        let states: [CalendarReading?] = [nil, .notAsked, .denied, .events([])]
+        #expect(Set(try states.map { try draw(renderer([widget("calendar")], readings: SystemReadings(calendar: $0))) }).count == 4)
     }
 
     @Test func weatherWaitsForACityAndData() throws {

@@ -31,11 +31,19 @@ public final class FrameRenderer {
     public var clockTrailingInset: Float = 0
     public var clockRedrawCount: Int { clock.redrawCount }
     /// Where widgets get facts about this Mac.
-    var readings: @Sendable ([Place]) -> SystemReadings = { SystemReadings.latest(places: $0) }
-    private var currentReadings: SystemReadings { readings(composition.widgets.compactMap { widget in
-        guard case .text(let text) = widget.layer.values["place"] else { return nil }
-        return Place(text)
-    }) }
+    var readings: @Sendable (SystemReadings.Needs) -> SystemReadings = { SystemReadings.latest($0) }
+    /// Hides what only the user should see.
+    public var isLocked = false
+    private var currentReadings: SystemReadings {
+        let places = composition.widgets.compactMap { widget -> Place? in
+            guard case .text(let text) = widget.layer.values["place"] else { return nil }
+            return Place(text)
+        }
+        var readings = readings(.init(places: places, calendar: showsPrivateDetails))
+        readings.isLocked = isLocked
+        return readings
+    }
+    var showsPrivateDetails: Bool { composition.widgets.contains { $0.layer.sceneID == CalendarWidget.id } }
 
     public init(composition: Composition, backdrops: BackdropPool = BackdropPool()) throws {
         guard let device = MTLCreateSystemDefaultDevice(), let commands = device.makeCommandQueue() else { throw RenderingError.noMetalDevice }
