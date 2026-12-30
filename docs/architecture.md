@@ -27,6 +27,8 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   `GlassMaterial.options` and drawing its `shapes` and `details` separately; small text stays flat so it is readable.
   The editor is an ordinary window, so its panels use the real system glass.
 - **Options can depend on other options** (`shownWhen`), so controls that would do nothing stay hidden.
+- **Clock faces are drawn in three layers**, each cached until it changes, so a ticking second hand never redraws the
+  dial, and glass hands bend the dial beneath them. See [clock faces](clock-faces.md).
 - **Settings use a plain file**, because App Groups are a poor fit for ad hoc signing. A malformed file is kept
   aside, and a file from a newer version is never overwritten.
 - **Shaders compile from source at launch**, so building does not need Xcode's separate Metal toolchain.

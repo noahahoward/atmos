@@ -115,7 +115,8 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         let surface = try surface()
         surface.setDateSource { noon }
         try await Task.sleep(for: .milliseconds(600))
-        #expect(surface.status.clockRedraws <= 2)
+        // At most two layers, each drawn for the real time and then for the fixed one.
+        #expect(surface.status.clockRedraws <= 4)
         surface.stop()
     }
 
@@ -133,5 +134,72 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         surface.resize(to: CGSize(width: 400, height: 250), scale: 2)
         #expect(CVPixelBufferGetWidth(try #require(surface.currentFrame())) == 800)
         surface.stop()
+    }
+}
+
+@Suite struct ClockFaceTests {
+    static let ids = SceneCatalog.clocks.map(\.id)
+    private func pixels(_ face: String?, _ values: [String: OptionValue] = [:], date: Date = noon) throws -> Data {
+        let clock = face.map { LayerSettings(sceneID: $0, values: values) }
+        // A fixed sky, so only the clock can differ.
+        let composition = Composition(backdrop: LayerSettings(sceneID: "ridgeline", values: ["time": .text("day")]), clock: clock)
+        return try FrameRenderer.image(of: composition, width: 480, height: 300, date: date).dataProvider!.data! as Data
+    }
+
+    @Test func identifiersAreUnique() { #expect(Set(Self.ids).count == Self.ids.count) }
+
+    @Test(arguments: ids) func everyFaceHasTheRequiredOptions(id: String) {
+        #expect(Set(FaceOptions.required).isSubset(of: SceneCatalog.clock(id).options.map(\.id)))
+    }
+    @Test(arguments: ids) func everyFaceDrawsAndFollowsTheTime(id: String) throws {
+        let now = try pixels(id)
+        #expect(try now != pixels(nil))
+        #expect(try now != pixels(id, date: noon.addingTimeInterval(60)))
+        #expect(try now != pixels(id, date: noon.addingTimeInterval(3 * 3600)))
+    }
+    @Test(arguments: ids) func everyFaceWorksInGlass(id: String) throws { #expect(try pixels(id) != pixels(id, ["material": .text("glass")])) }
+
+    /// Catches options that do nothing.
+    @Test(arguments: ids) func everyOptionChangesTheFace(id: String) throws {
+        for option in SceneCatalog.clock(id).options where option.id != "lock" {
+            var base: [String: OptionValue] = [:]
+            if let condition = option.shownWhen { base[condition.option] = condition.value }
+            let candidates: [OptionValue] = switch (option.kind, option.defaultValue) {
+            case (.toggle, .bool(let value)): [.bool(!value)]
+            case (.range(let range), _): [.number(range.lowerBound), .number(range.upperBound)]
+            case (.choice(let choices), _): choices.map { .text($0.id) }
+            default: [.text("#5BB8FF")]
+            }
+            let evening = noon.addingTimeInterval(8 * 3600), before = try pixels(id, base, date: evening)
+            let changed = try candidates.contains { try pixels(id, base.merging([option.id: $0]) { $1 }, date: evening) != before }
+            #expect(changed, "\(option.id) has no effect on \(id)")
+        }
+    }
+
+    @Test func contentCoversEverythingThatIsDrawn() throws {
+        // A renderer kept running must match one started fresh; a mismatch means a layer missed a redraw.
+        let pool = try FrameRenderer.makePool(width: 480, height: 300)
+        func bytes(_ renderer: FrameRenderer, _ date: Date) throws -> Data {
+            let buffer = try FrameRenderer.makeBuffer(from: pool)
+            try renderer.render(into: buffer, date: date, motion: 0)
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            return Data(bytes: CVPixelBufferGetBaseAddress(buffer)!, count: CVPixelBufferGetBytesPerRow(buffer) * 300)
+        }
+        for id in Self.ids {
+            let look = Composition(backdrop: LayerSettings(sceneID: "ridgeline"), clock: LayerSettings(sceneID: id))
+            let running = try FrameRenderer(composition: look)
+            for step in [0, 1, 61, 10_800, 39_600, 93_600, 3_456_000] as [TimeInterval] {
+                let date = noon.addingTimeInterval(step)
+                #expect(try bytes(running, date) == bytes(FrameRenderer(composition: look), date), "\(id) is stale after \(step) s")
+            }
+        }
+    }
+
+    @Test func moonPhaseMatchesKnownMoons() {
+        // Full moon 2025-01-13 22:27 UTC, new moon 2024-12-30 22:27 UTC.
+        #expect(abs(Moment(Date(timeIntervalSince1970: 1_736_807_220)).moonPhase - 0.5) < 0.04)
+        let new = Moment(Date(timeIntervalSince1970: 1_735_597_620)).moonPhase
+        #expect(min(new, 1 - new) < 0.04)
     }
 }

@@ -79,6 +79,12 @@ struct StudioView: View {
                     get: { model.composition.clock != nil },
                     set: { model.composition.clock = $0 ? hiddenClock : nil }))
                 if let clock = model.composition.clock {
+                    // Options with the same meaning, such as color, carry over to the new face.
+                    Picker("Face", selection: Binding(
+                        get: { SceneCatalog.clock(clock.sceneID).id },
+                        set: { model.composition.clock?.sceneID = $0; hiddenClock = model.composition.clock ?? hiddenClock })) {
+                        ForEach(SceneCatalog.clocks) { Text($0.name).tag($0.id) }
+                    }
                     ForEach(SceneCatalog.clock(clock.sceneID).visibleOptions(clock.values)) { option in
                         OptionControl(option: option, values: Binding(
                             get: { model.composition.clock?.values ?? [:] },

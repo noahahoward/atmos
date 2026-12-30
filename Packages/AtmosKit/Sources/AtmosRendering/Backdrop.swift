@@ -20,7 +20,7 @@ public enum RenderingError: Error { case noMetalDevice, resourceCreationFailed(S
 /// The scenes Atmos ships. Unknown ids, such as from a newer version, use the first entry.
 public enum SceneCatalog {
     static let backdropTypes: [any BackdropScene.Type] = [Ridgeline.self]
-    static let clockFaces: [any ClockFace] = [NumeralFace()]
+    static let clockFaces: [any ClockFace] = [NumeralFace()] + DigitalFaces.all + AnalogFaces.all
 
     public static var backdrops: [SceneDescriptor] { backdropTypes.map { $0.descriptor } }
     public static var clocks: [SceneDescriptor] { clockFaces.map(\.descriptor) }

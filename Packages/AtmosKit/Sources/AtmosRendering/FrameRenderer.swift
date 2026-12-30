@@ -44,8 +44,9 @@ public final class FrameRenderer {
         var encoder = try Self.beginPass(on: target, keeping: false, in: buffer)
         backdrop.encode(into: encoder, context: FrameContext(size: size, daylight: DaylightClock(date: date), motion: motion),
                         options: type.descriptor.resolve(composition.backdrop.values))
+        if let placed { clock.drawUnder(placed, into: encoder) }
         if placed?.isGlass == true {
-            // Glass needs the finished backdrop to look through.
+            // Glass needs everything beneath it finished to look through.
             encoder.endEncoding()
             try clock.captureBackground(for: &placed!, target: target, in: buffer)
             encoder = try Self.beginPass(on: target, keeping: true, in: buffer)
