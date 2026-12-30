@@ -21,7 +21,7 @@ public enum RenderingError: Error { case noMetalDevice, resourceCreationFailed(S
 public enum SceneCatalog {
     static let backdropTypes: [any BackdropScene.Type] = [
         Ridgeline.self, ShaderScene<Planet>.self, ShaderScene<Silk>.self, ShaderScene<Glow>.self, ShaderScene<Tide>.self,
-        ShaderScene<Threads>.self, ShaderScene<Prism>.self, ShaderScene<Orbs>.self,
+        ShaderScene<Threads>.self, ShaderScene<Prism>.self, ShaderScene<Orbs>.self, ShaderScene<Sunray>.self,
     ]
     static let clockFaces: [any ClockFace] = [NumeralFace()] + DigitalFaces.all + AnalogFaces.all
 

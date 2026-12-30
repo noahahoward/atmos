@@ -42,7 +42,7 @@ only, then choose **Desktop** and turn off **Show clock**. The screen saver uses
 
 ## About
 
-This is an early version with 8 animated scenes and 17 [clock faces](docs/clock-faces.md), in solid color or Liquid Glass.
+This is an early version with 9 animated scenes and 20 [clock faces](docs/clock-faces.md), in solid color or Liquid Glass.
 
 ## Build from source
 

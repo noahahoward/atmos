@@ -22,6 +22,9 @@ artwork or names, and do not make faces based on other companies' brands or char
 | Moon | Lunar |
 | Horizon | Solar Graph |
 | Quartet | Meridian |
+| Expedition | Wayfinder (no compass or dive data) |
+| Countdown | Count Up (to or since a date, as a wallpaper has no start button) |
+| Toybox | Playtime |
 
 Some watch faces are mostly moving pictures, so they are backdrops that work with any clock:
 
@@ -35,8 +38,7 @@ Some watch faces are mostly moving pictures, so they are backdrops that work wit
 | Threads | Pride styles, with the Spectrum palette |
 | Prism | Kaleidoscope |
 | Orbs | Motion |
-
-Still to do: Wayfinder, Count Up, Playtime, Reflections.
+| Sunray | Reflections |
 
 ## Adding a face
 

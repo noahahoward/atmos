@@ -3,7 +3,7 @@ import AtmosCore
 
 /// Faces built around digits, rings and pictures.
 enum DigitalFaces {
-    static let all: [any ClockFace] = [stack, grid, rings, solar, horizon, moon]
+    static let all: [any ClockFace] = [stack, grid, rings, solar, horizon, moon, CountdownFace.face, toybox]
 
     private static func bold(_ initial: Double) -> SceneOption { SceneOption("weight", "Weight", .range(0...1), default: .number(initial)) }
 
@@ -165,6 +165,53 @@ enum DigitalFaces {
         case .over:
             canvas.text(moment.text(.dateTime.weekday(.wide)), at: CGPoint(x: box.maxX, y: top + box.height * 0.07), size: box.height * 0.075, weight: .semibold, face: face, canvas.accent.cg(), align: .right)
             canvas.text(moment.text(.dateTime.month(.wide).day()), at: CGPoint(x: box.maxX, y: top - box.height * 0.05), size: box.height * 0.075, weight: .medium, face: face, canvas.ink.cg(0.85), align: .right)
+        }
+    }
+
+    /// Chunky digits that lean a new way every minute and look around every second.
+    static let toybox = DrawnFace("toybox", "Toybox", options: [
+        SceneOption("eyes", "Eyes", .toggle, default: .bool(true)), FaceOptions.format,
+    ], extent: CGSize(width: 1.10, height: 0.46)) { part, moment, options in
+        switch part {
+        case .under: nil
+        case .shapes: [moment.time(options)]
+        case .over: options.bool("eyes") ? [moment.time(options), "\(moment.second)"] : nil
+        }
+    } draw: { part, canvas, moment, options in
+        let box = canvas.bounds, digits = moment.time(options).filter(\.isNumber).map(String.init)
+        // The same minute always gives the same pose.
+        func random(_ index: Int, _ salt: Int) -> Double {
+            var x = UInt64(truncatingIfNeeded: (moment.hour * 60 + moment.minute) * 64 + index * 8 + salt) &* 0x9E37_79B9_7F4A_7C15
+            x ^= x >> 29
+            x = x &* 0xBF58_476D_1CE4_E5B9
+            return Double(x >> 40) / Double(1 << 24)
+        }
+        let spacing = box.width / 4.35, middle = Double(digits.count - 1) / 2, size = min(box.height * 0.98, spacing * 1.42)
+        let colors = [canvas.ink, canvas.accent, canvas.accent.mixed(with: canvas.ink, 0.55), canvas.accent.mixed(with: canvas.ink, 0.25)]
+        for (index, digit) in digits.enumerated() {
+            // Hours and minutes stand a little apart.
+            let side = index < digits.count - 2 ? -1.0 : 1.0
+            let turn = (random(index, 1) - 0.5) * 0.055, lift = (random(index, 2) - 0.5) * box.height * 0.11
+            let center = CGPoint(x: box.midX + (Double(index) - middle) * spacing + side * spacing * 0.10, y: box.midY - box.height * 0.04 + lift)
+            if part == .shapes {
+                canvas.text(digit, at: center, size: size, weight: .black, face: "rounded", colors[index % 4].cg(), turn: turn)
+                continue
+            }
+            let head = canvas.dial(at: center, radius: size * 0.36), eye = size * 0.085
+            let look = Double((moment.second * 7 + index * 3) % 12) / 12, isBlinking = (moment.second + index * 5) % 11 == 0
+            for x in [-1.0, 1] {
+                let top = head.point(turn, 1.0), spot = CGPoint(x: top.x + x * eye * 1.02, y: top.y - x * eye * turn * 6)
+                guard !isBlinking else {
+                    canvas.context.setStrokeColor(CGColor(gray: 0.08, alpha: 1))
+                    canvas.context.setLineWidth(eye * 0.3)
+                    canvas.context.setLineCap(.round)
+                    canvas.context.addArc(center: spot, radius: eye * 0.6, startAngle: .pi * 1.15, endAngle: .pi * 1.85, clockwise: false)
+                    canvas.context.strokePath()
+                    continue
+                }
+                canvas.disc(spot, eye, CGColor(gray: 1, alpha: 1))
+                canvas.disc(canvas.dial(at: spot, radius: eye).point(look, 0.38), eye * 0.52, CGColor(gray: 0.08, alpha: 1))
+            }
         }
     }
 

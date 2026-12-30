@@ -33,7 +33,16 @@ public struct SceneOption: Hashable, Sendable, Identifiable {
         case choice([Choice])
         /// An sRGB "#RRGGBB" color with suggested swatches.
         case color([String])
+        /// A moment chosen by the user, see `SceneOption.date(from:)`. Empty means not chosen yet.
+        case date
+        /// A short line of the user's own text.
+        case text(limit: Int)
     }
+
+    // Local time without a zone: midnight on a birthday stays midnight when traveling.
+    private static let dateFormat = Date.ISO8601FormatStyle(timeZone: .current).year().month().day().time(includingFractionalSeconds: false)
+    public static func date(from text: String) -> Date? { try? dateFormat.parse(text) }
+    public static func text(from date: Date) -> String { date.formatted(dateFormat) }
 
     /// Another option of the same scene having a certain value.
     public struct Condition: Hashable, Sendable {
@@ -57,6 +66,8 @@ public struct SceneOption: Hashable, Sendable, Identifiable {
             return .number(min(max(number, range.lowerBound), range.upperBound))
         case (.choice(let choices), .text(let id)) where choices.contains { $0.id == id }: return value!
         case (.color, .text(let hex)) where RGB(hex: hex) != nil: return value!
+        case (.date, .text(let text)) where text.isEmpty || Self.date(from: text) != nil: return value!
+        case (.text(let limit), .text(let text)): return .text(String(text.filter { !$0.isNewline }.prefix(limit)))
         default: return defaultValue
         }
     }

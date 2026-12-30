@@ -32,6 +32,12 @@ struct OptionControl: View {
                     ColorPicker("Custom color", selection: customColor(hex), supportsOpacity: false).labelsHidden()
                 }
             }
+        case (.date, .text(let text)):
+            DatePicker(option.label, selection: Binding(
+                get: { SceneOption.date(from: text) ?? Calendar.current.startOfDay(for: Date()) },
+                set: { values[option.id] = .text(SceneOption.text(from: $0)) }))
+        case (.text, .text(let text)):
+            TextField(option.label, text: binding(text) { .text($0) }, prompt: Text("Optional"))
         default: EmptyView()
         }
     }

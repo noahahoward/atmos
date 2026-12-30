@@ -3,7 +3,7 @@ import AtmosCore
 
 /// Faces with an hour and a minute hand.
 enum AnalogFaces {
-    static let all: [any ClockFace] = [minimal, field, pacific, metro, quarter, dualTime, chronometer, quartet, world, regulator]
+    static let all: [any ClockFace] = [minimal, field, pacific, metro, quarter, dualTime, chronometer, quartet, world, regulator, expedition]
 
     private static let hands = SceneOption("hands", "Hands", .choice([.init("baton", "Baton"), .init("taper", "Tapered")]), default: .text("baton"))
 
@@ -173,6 +173,39 @@ enum AnalogFaces {
         canvas.arc(from: 0, to: 1, at: 0.845, width: 0.004, canvas.ink.cg(0.3))
         canvas.arc(from: 0, to: 1, at: 0.695, width: 0.004, canvas.ink.cg(0.3))
         for i in 0..<12 { canvas.line(Double(i) / 12, from: i % 3 == 0 ? 0.53 : 0.58, to: 0.64, width: 0.02, canvas.ink.cg()) }
+    }
+
+    /// A rugged dial: a marked bezel, blocks that are easy to read in the dark, and daylight left.
+    static let expedition = analog("expedition", "Expedition", plate: true, reach: 0.76, dialContent: { moment, _ in
+        ["\(moment.dayOfYear) \(moment.hour):\(moment.minute)"]
+    }) { canvas, moment, _ in
+        canvas.arc(from: 0, to: 1, at: 0.90, width: 0.17, CGColor(gray: 0.02, alpha: 0.45))
+        canvas.arc(from: 0, to: 0.25, at: 0.975, width: 0.022, canvas.accent.cg())
+        for i in 0..<60 where i % 5 != 0 { canvas.line(Double(i) / 60, from: 0.905, to: 0.945, width: i < 15 ? 0.016 : 0.009, i < 15 ? canvas.accent.cg() : canvas.ink.cg(0.6), cap: .butt) }
+        for i in 1..<12 { canvas.rimText(String(format: "%02d", i * 5), turn: Double(i) / 12, distance: 0.895, size: 0.095, weight: .bold, face: "rounded", i <= 3 ? canvas.accent.cg() : canvas.ink.cg()) }
+        canvas.context.setFillColor(canvas.accent.cg())
+        canvas.context.addLines(between: [canvas.point(0, 0.84), canvas.point(-0.014, 0.945), canvas.point(0.014, 0.945)])
+        canvas.context.closePath()
+        canvas.context.fillPath()
+
+        for i in 0..<12 where i != 3 && i != 6 && i != 9 { canvas.line(Double(i) / 12, from: i == 0 ? 0.56 : 0.64, to: 0.77, width: i == 0 ? 0.10 : 0.065, canvas.ink.cg(), cap: .butt) }
+        let small = canvas.radius * 0.20
+        let left = canvas.dial(at: canvas.point(0.75, 0.52), radius: small), right = canvas.dial(at: canvas.point(0.25, 0.52), radius: small)
+        let bottom = canvas.dial(at: canvas.point(0.5, 0.52), radius: small)
+        for dial in [left, right, bottom] { dial.disc(dial.center, small * 1.08, CGColor(gray: 0, alpha: 0.32)) }
+        func label(_ dial: Canvas, _ name: String, _ value: String) {
+            dial.text(value, at: dial.point(0, 0.16), size: dial.fitted(value, size: small * 0.62, weight: .semibold, face: "rounded", width: small * 1.25), weight: .semibold, face: "rounded", canvas.ink.cg())
+            dial.text(name, at: dial.point(0.5, 0.42), size: small * 0.23, weight: .semibold, canvas.accent.cg())
+        }
+        label(left, "WEEK", "\(moment.week)")
+        label(right, moment.text(.dateTime.weekday(.abbreviated)).uppercased(), "\(moment.day)")
+        // Hours until the light changes.
+        let clock = DaylightClock(hour: moment.dayTurn * 24), next = clock.isDay ? DaylightClock.sunset : DaylightClock.sunrise
+        let wait = (next - clock.hour + 24).truncatingRemainder(dividingBy: 24), whole = Int((wait * 60).rounded())
+        let span = clock.isDay ? DaylightClock.sunset - DaylightClock.sunrise : 24 - DaylightClock.sunset + DaylightClock.sunrise
+        bottom.arc(from: 0, to: 1, at: 0.98, width: 0.12, canvas.ink.cg(0.18))
+        bottom.arc(from: 0, to: min(max(wait / span, 0.01), 1), at: 0.98, width: 0.12, canvas.accent.cg(), cap: .round)
+        label(bottom, clock.isDay ? "SUNSET" : "SUNRISE", String(format: "%d:%02d", whole / 60, whole % 60))
     }
 
     /// Separate dials for hours, minutes and seconds, like a clockmaker's reference clock.

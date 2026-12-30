@@ -201,3 +201,31 @@ enum Planet: ShaderDefinition {
     return color;
     """
 }
+
+/// Rings of brushed metal, each turning the light its own way.
+enum Sunray: ShaderDefinition {
+    static let id = "sunray", name = "Sunray", palette = "graphite"
+    static let options = [
+        SceneOption("rings", "Rings", .range(1...16), default: .number(7)),
+        SceneOption("polish", "Polish", .range(0...1), default: .number(0.45)),
+    ]
+    static func parameters(_ options: ResolvedOptions) -> SIMD4<Float> { SIMD4(Float(options.number("rings").rounded()), Float(options.number("polish")), 0, 0) }
+    static let shader = """
+    float2 d = p - float2(aspect * 0.5, 0.5);
+    float r = length(d), a = atan2(d.y, d.x), reach = 0.5 * length(float2(aspect, 1));
+    float x = r / reach * u.p.x, ring = floor(x), across = fract(x), edge = pixel / reach * u.p.x;
+    // Brushing catches light along two opposite rays. Neighboring rings turn in opposite directions.
+    float direction = int(ring) % 2 == 0 ? 1 : -1;
+    float ray = a - direction * u.phase * (1 + int(ring) % 3) - ring * 0.83 + 0.35 * sin(u.phase + ring);
+    float grain = (noise(float2(r * 420, ring * 7)) - 0.5) * 0.22 + (noise(float2(r * 1300, 40)) - 0.5) * 0.12;
+    float facing = abs(cos(ray + grain * 0.5));
+    float shine = pow(facing, mix(3.0, 26.0, u.p.y)), wide = pow(facing, 1.6);
+    float tone = 0.10 + 0.42 * wide + 0.10 * grain + 0.08 * hash(int2(int(ring), 9));
+    float3 color = ramp(u, tone) + u.colors[4].rgb * shine * mix(0.22, 0.50, u.p.y);
+    // A beveled step between rings: a bright lip, then a thin shadow.
+    float width = max(0.05, edge * 2);
+    color *= 1 - 0.55 * (1 - smoothstep(0.0, width, across)) * step(0.5, ring);
+    color += u.colors[4].rgb * 0.16 * smoothstep(1 - width, 1.0, across) * wide;
+    return color * mix(1.0, 0.72, smoothstep(0.2, 1.0, r / reach));
+    """
+}

@@ -247,6 +247,7 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
             case (.toggle, .bool(let value)): [.bool(!value)]
             case (.range(let range), _): [.number(range.lowerBound), .number(range.upperBound)]
             case (.choice(let choices), _): choices.map { .text($0.id) }
+            case (.date, _): [.text("2031-05-04T09:30:00")]
             default: [.text("#5BB8FF")]
             }
             let evening = noon.addingTimeInterval(8 * 3600), before = try pixels(id, base, date: evening)
@@ -273,6 +274,24 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
                 #expect(try bytes(running, date) == bytes(FrameRenderer(composition: look), date), "\(id) is stale after \(step) s")
             }
         }
+    }
+
+    @Test func countdownCountsDownAndThenUp() {
+        let target = noon, hour = 3600.0
+        func text(_ offset: TimeInterval) -> [String] {
+            let gap = CountdownFace.Gap(from: target.addingTimeInterval(offset), to: target)
+            return [CountdownFace.headline(gap, seconds: true), CountdownFace.detail(gap, seconds: true)]
+        }
+        #expect(text(-26 * hour - 5) == ["1", "day and 02:00:05 until"])
+        #expect(text(-26 * hour - 4.4) == ["1", "day and 02:00:05 until"])
+        #expect(text(-61) == ["0:01:01", "until"])
+        #expect(text(0) == ["0:00:00", "since"])
+        #expect(text(50 * hour) == ["2", "days and 02:00:00 since"])
+    }
+    @Test func countdownStartsWithTheNewYear() {
+        let options = CountdownFace.face.descriptor.resolve([:]), calendar = Calendar(identifier: .gregorian)
+        let target = CountdownFace.target(options, now: noon)
+        #expect(calendar.dateComponents([.year, .month, .day, .hour], from: target) == DateComponents(year: calendar.component(.year, from: noon) + 1, month: 1, day: 1, hour: 0))
     }
 
     @Test func moonPhaseMatchesKnownMoons() {

@@ -94,6 +94,15 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(color.resolve(.text("#+12345")) == .text("#FFFFFF"))
         #expect(SceneOption("k", "K", .choice([.init("a", "A")]), default: .text("a")).resolve(.text("z")) == .text("a"))
     }
+    @Test func datesAreCheckedAndRoundTrip() {
+        let option = SceneOption("d", "D", .date, default: .text("")), date = Date(timeIntervalSince1970: 1_800_000_000)
+        #expect(SceneOption.date(from: SceneOption.text(from: date)) == date)
+        #expect(option.resolve(.text("2027-02-03T04:05:06")) == .text("2027-02-03T04:05:06"))
+        #expect(option.resolve(.text("soon")) == .text(""))
+    }
+    @Test func textIsOneShortLine() {
+        #expect(SceneOption("t", "T", .text(limit: 5), default: .text("")).resolve(.text("Tr\nip to")) == .text("Trip "))
+    }
     @Test func hexRoundTrips() { #expect(RGB(hex: "#1A2B3C")?.hex == "#1A2B3C") }
 }
 
