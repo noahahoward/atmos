@@ -2,9 +2,44 @@
 
 Live, customizable wallpaper for the macOS desktop **and lock screen**. Free, and distributed only through GitHub.
 
+## Install
+
+Requires macOS 26 or later. Paste this into Terminal:
+
+```sh
+curl -fL https://github.com/noahahoward/atmos/releases/latest/download/Atmos.zip -o /tmp/Atmos.zip \
+  && mkdir -p ~/Applications \
+  && ditto -x -k /tmp/Atmos.zip ~/Applications \
+  && rm /tmp/Atmos.zip \
+  && open ~/Applications/Atmos.app
+```
+
+Then choose **Atmos** in System Settings > Wallpaper. It keeps running after you quit the app.
+
+### If macOS blocks Atmos
+
+Atmos is free and isn't registered with Apple's paid developer program, so macOS may say it can't verify the app,
+especially if you downloaded it with a browser. To allow it:
+
+1. Try to open Atmos. When the warning appears, click **Done**, not **Move to Trash**.
+2. Open **System Settings** and click **Privacy & Security** in the sidebar.
+3. Scroll down to **Security**. Next to the message about Atmos, click **Open Anyway**.
+   The button is only there for about an hour after you try to open the app.
+4. Enter your Mac password, then confirm that you want to open it.
+
+You only need to do this once per download. Only do it for a copy from this page.
+Apple explains the setting [here](https://support.apple.com/guide/mac-help/mh40616/mac).
+
+### Hide the macOS lock screen clock
+
+macOS draws its own clock over the wallpaper. To see only the Atmos one, set **Show large clock** to **Never** in
+System Settings, under Lock Screen or under Wallpaper > Clock Appearance.
+
+## About
+
 This is an early version with one scene (Ridgeline, mountains that follow the time of day) and one clock (Numeral), in solid color or Liquid Glass.
 
-## Build and run
+## Build from source
 
 Requires macOS 26 or later, Xcode 26 or later and [XcodeGen](https://github.com/yonaskolb/XcodeGen).
 
@@ -13,7 +48,7 @@ scripts/install.sh
 ```
 
 This builds Atmos, installs it in `~/Applications` and registers its wallpaper with macOS. Then open Atmos and choose
-it in System Settings > Wallpaper. The wallpaper keeps running after you quit the app.
+it in System Settings > Wallpaper.
 
 Use the script rather than running a copy from a build folder. macOS remembers where the extension was launched from,
 and deleting that copy makes it switch to a default wallpaper.
