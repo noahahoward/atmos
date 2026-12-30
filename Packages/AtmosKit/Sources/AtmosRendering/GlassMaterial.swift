@@ -28,7 +28,7 @@ final class GlassMaterial {
 
     private struct Uniforms {
         var frame: SIMD4<Float>, region: SIMD4<Float>, tint: SIMD4<Float>
-        var frost: Float, depth: Float, reference: Float, opacity: Float
+        var frost: Float, depth: Float, reference: Float
     }
 
     /// Blur works at a quarter of full size: it costs far less and looks the same.
@@ -48,9 +48,9 @@ final class GlassMaterial {
     }
 
     /// `outside` is 1 beyond the shape's edge and 0 within it.
-    func makeShape(mask: any MTLTexture, outside: any MTLTexture, reference: Float, in buffer: any MTLCommandBuffer) throws -> Shape {
-        let raw = try texture(.r32Float, mask.width, mask.height), distance = try texture(.r32Float, mask.width, mask.height)
-        let extremes = try texture(.r32Float, 2, 1), shadow = try texture(.bgra8Unorm, mask.width, mask.height)
+    static func makeShape(mask: any MTLTexture, outside: any MTLTexture, reference: Float, on device: any MTLDevice, in buffer: any MTLCommandBuffer) throws -> Shape {
+        let raw = try texture(.r32Float, mask.width, mask.height, on: device), distance = try texture(.r32Float, mask.width, mask.height, on: device)
+        let extremes = try texture(.r32Float, 2, 1, on: device), shadow = try texture(.bgra8Unorm, mask.width, mask.height, on: device)
         MPSImageEuclideanDistanceTransform(device: device).encode(commandBuffer: buffer, sourceTexture: outside, destinationTexture: raw)
         MPSImageStatisticsMinAndMax(device: device).encode(commandBuffer: buffer, sourceTexture: raw, destinationTexture: extremes)
         // Rounds the crease along the middle of each stroke, and the pixel steps at its edge.
@@ -66,9 +66,9 @@ final class GlassMaterial {
         let width = min(Int(frame.x + frame.z + margin), target.width) - left, height = min(Int(frame.y + frame.w + margin), target.height) - top
         guard width > 0, height > 0 else { throw RenderingError.resourceCreationFailed("glass region") }
         if sharp?.width != width || sharp?.height != height {
-            sharp = try texture(target.pixelFormat, width, height)
-            small = try texture(target.pixelFormat, max(width / Self.blurScale, 1), max(height / Self.blurScale, 1))
-            soft = try texture(target.pixelFormat, max(width / Self.blurScale, 1), max(height / Self.blurScale, 1))
+            sharp = try Self.texture(target.pixelFormat, width, height, on: device)
+            small = try Self.texture(target.pixelFormat, max(width / Self.blurScale, 1), max(height / Self.blurScale, 1), on: device)
+            soft = try Self.texture(target.pixelFormat, max(width / Self.blurScale, 1), max(height / Self.blurScale, 1), on: device)
         }
         guard let sharp, let small, let soft, let blit = buffer.makeBlitCommandEncoder() else { throw RenderingError.resourceCreationFailed("glass copy") }
         blit.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: left, y: top, z: 0),
@@ -84,9 +84,9 @@ final class GlassMaterial {
         return SIMD4(Float(left), Float(top), Float(width), Float(height))
     }
 
-    func draw(_ shape: Shape, frame: SIMD4<Float>, region: SIMD4<Float>, look: Look, opacity: Float, into encoder: any MTLRenderCommandEncoder) {
+    func draw(_ shape: Shape, frame: SIMD4<Float>, region: SIMD4<Float>, look: Look, into encoder: any MTLRenderCommandEncoder) {
         var uniforms = Uniforms(frame: frame, region: region, tint: SIMD4(Float(look.tint.red), Float(look.tint.green), Float(look.tint.blue), 1),
-                                frost: Float(look.frost), depth: Float(look.depth), reference: look.reference, opacity: opacity)
+                                frost: Float(look.frost), depth: Float(look.depth), reference: look.reference)
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
         for (index, texture) in [shape.mask, shape.distance, shape.extremes, shape.shadow, sharp, soft].enumerated() {
@@ -95,7 +95,7 @@ final class GlassMaterial {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
-    private func texture(_ format: MTLPixelFormat, _ width: Int, _ height: Int) throws -> any MTLTexture {
+    private static func texture(_ format: MTLPixelFormat, _ width: Int, _ height: Int, on device: any MTLDevice) throws -> any MTLTexture {
         let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: format, width: width, height: height, mipmapped: false)
         descriptor.usage = [.shaderRead, .shaderWrite]
         descriptor.storageMode = .private
@@ -104,7 +104,7 @@ final class GlassMaterial {
     }
 
     private static let shader = """
-    struct Uniforms { float4 frame, region, tint; float frost, depth, reference, opacity; };
+    struct Uniforms { float4 frame, region, tint; float frost, depth, reference; };
 
     // Bilinear by hand: 32-bit float textures cannot be filtered on every GPU.
     static float distanceAt(texture2d<float> field, float2 p) {
@@ -143,11 +143,11 @@ final class GlassMaterial {
         // A hairline of light from the upper left, a fainter one opposite, and a trace of glow inside the rim.
         float2 normal = -inward / max(length(inward), 0.001);
         float facing = dot(normal, normalize(float2(-0.5, -0.86)));
-        float hairline = 1 - smoothstep(u.reference * 0.0008, u.reference * 0.0030, d);
+        float hairline = 1 - smoothstep(u.reference * 0.0008, u.reference * 0.0019, d);
         float shine = 0.12 + 0.88 * pow(saturate(facing), 1.5) + 0.45 * pow(saturate(-facing), 1.5);
         color += mix(float3(1), u.tint.rgb, 0.4) * (hairline * shine * 0.75 + rim * rim * rim * 0.10 * u.depth);
         color = saturate(color);
-        return float4(color * cover, cover + shade) * u.opacity;
+        return float4(color * cover, cover + shade);
     }
     """
 }

@@ -36,13 +36,47 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(throws: SettingsStore.Failure.newerVersion(99)) { try store.load() }
     }
 
+    private let bare = Composition(backdrop: LayerSettings(sceneID: "x"), clock: nil)
+
     @Test func displaysFallBackToShared() {
         var settings = AtmosSettings()
-        let custom = Composition(backdrop: LayerSettings(sceneID: "x"), clock: nil)
-        settings.displays["A"] = custom
-        #expect(settings.composition(forDisplay: "A") == custom)
-        #expect(settings.composition(forDisplay: "B") == settings.shared)
-        #expect(settings.composition(forDisplay: nil) == settings.shared)
+        settings.setLook(Look(.standard, lock: bare), forDisplay: nil)
+        #expect(settings.look(forDisplay: "A") == Look(.standard, lock: bare))
+        settings.setLook(Look(bare), forDisplay: "A")
+        #expect(settings.look(forDisplay: "A") == Look(bare))
+        #expect(settings.look(forDisplay: "B") == Look(.standard, lock: bare))
+        settings.setLook(Look(bare, lock: .standard), forDisplay: "A")
+        settings.useSharedLook(forDisplay: "A")
+        #expect(settings.look(forDisplay: "A") == settings.look(forDisplay: nil))
+        #expect(settings.displayLocks.isEmpty)
+    }
+
+    @Test func newFieldsAreSaved() throws {
+        let store = temporaryStore(); defer { remove(store) }
+        var settings = AtmosSettings()
+        settings.setLook(Look(bare, lock: .standard), forDisplay: nil)
+        settings.setLook(Look(.standard, lock: bare), forDisplay: "A")
+        settings.quality = Quality(frameRate: 60, resolution: 0.5)
+        try store.save(settings)
+        #expect(try store.load() == settings)
+    }
+
+    private func decode(_ clockValues: String) throws -> AtmosSettings {
+        try JSONDecoder().decode(AtmosSettings.self, from: Data("""
+        {"displays":{},"shared":{"backdrop":{"sceneID":"orbs","values":{"motion":0.68}},"clock":{"sceneID":"numeral","values":{\(clockValues)}}},"version":1}
+        """.utf8))
+    }
+    @Test func settingsFromTheFirstReleaseStillLoad() throws {
+        let settings = try decode(#""material":"glass","seconds":true"#)
+        #expect(settings.shared.clock?.values == ["material": .text("glass"), "seconds": .bool(true)])
+        #expect(settings.sharedLock == nil)
+        #expect(settings.quality == Quality())
+    }
+    @Test func oldLockScreenOptionBecomesALockLook() throws {
+        let hidden = try decode(#""lock":false"#).look(forDisplay: nil)
+        #expect(hidden.desktop.clock?.values == [:])
+        #expect(hidden.lock == Composition(backdrop: hidden.desktop.backdrop, clock: nil))
+        #expect(try decode(#""lock":true"#).look(forDisplay: nil) == Look(hidden.desktop))
     }
 }
 
@@ -68,9 +102,14 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         var state = PlaybackState(isPreview: preview); change(&state); return state.frameRate
     }
     @Test func wallpaperRunsOnDesktopLockAndScreenSaver() {
-        #expect(rate() == 30)
-        #expect(rate { $0.mode = .locked } == 30)
-        #expect(rate { $0.mode = .idle } == 30)
+        #expect(rate() == 60)
+        #expect(rate { $0.mode = .locked } == 60)
+        #expect(rate { $0.mode = .idle } == 60)
+    }
+    @Test func followsTheDisplayUpToTheLimit() {
+        #expect(rate { $0.displayRate = 120 } == 120)
+        #expect(rate { $0.displayRate = 120; $0.frameRateLimit = 30 } == 30)
+        #expect(rate { $0.displayRate = 60; $0.frameRateLimit = 120 } == 60)
     }
     @Test func hiddenSurfacesStop() {
         #expect(rate { $0.isActive = false } == 0)
@@ -79,13 +118,14 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
     }
     @Test func coveredDesktopTicksOncePerSecond() {
         #expect(rate { $0.isCovered = true } == 1)
-        #expect(rate { $0.isCovered = true; $0.mode = .locked } == 30)
-        #expect(rate { $0.isCovered = true; $0.mode = .idle } == 30)
+        #expect(rate { $0.isCovered = true; $0.mode = .locked } == 60)
+        #expect(rate { $0.isCovered = true; $0.mode = .idle } == 60)
         #expect(rate { $0.isCovered = true; $0.isActive = false } == 0)
     }
     @Test func constrainedPowerSlowsDown() {
-        #expect(rate { $0.isLowPower = true } == 10)
-        #expect(rate { $0.isHot = true } == 10)
+        #expect(rate { $0.isLowPower = true } == 30)
+        #expect(rate { $0.isHot = true } == 30)
+        #expect(rate { $0.isHot = true; $0.frameRateLimit = 24 } == 24)
     }
     @Test func unknownSystemModesActLikeTheDesktop() { #expect(PresentationMode(systemName: "future") == .desktop) }
 }

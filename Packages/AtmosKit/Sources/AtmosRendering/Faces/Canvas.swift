@@ -134,7 +134,7 @@ struct DrawnFace: ClockFace {
 
     init(_ id: String, _ name: String, hasAccent: Bool = true, options: [SceneOption], extent: CGSize = CGSize(width: 0.66, height: 0.66), content: @escaping Content, draw: @escaping Draw) {
         descriptor = SceneDescriptor(id: id, name: name, options: [FaceOptions.color] + (hasAccent ? [FaceOptions.accent] : []) + GlassMaterial.options
-                                     + options + FaceOptions.placement + [FaceOptions.lock])
+                                     + options + FaceOptions.placement)
         self.extent = extent; contentOf = content; drawing = draw
     }
 

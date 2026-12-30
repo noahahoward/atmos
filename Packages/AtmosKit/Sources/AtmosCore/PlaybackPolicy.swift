@@ -23,8 +23,13 @@ public struct PlaybackState: Sendable, Hashable {
     public var isCovered = false
     public var isLowPower = false
     public var isHot = false
+    /// The user's limit; nil follows the display.
+    public var frameRateLimit: Int?
+    public var displayRate = 60
 
     public init(isPreview: Bool = false) { self.isPreview = isPreview }
+
+    public var showsLockLook: Bool { mode != .desktop }
 
     /// Frames per second; 0 means hold the last frame.
     public var frameRate: Int {
@@ -33,6 +38,7 @@ public struct PlaybackState: Sendable, Hashable {
         if isPreview { return mode == .idle ? 0 : 15 }
         // Tick slowly rather than stop, so the clock is already right when the desktop reappears.
         if isCovered && mode == .desktop { return 1 }
-        return isLowPower || isHot ? 10 : 30
+        let wanted = min(frameRateLimit ?? displayRate, displayRate)
+        return isLowPower || isHot ? min(wanted, 30) : wanted
     }
 }

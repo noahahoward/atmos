@@ -15,6 +15,8 @@ final class AppModel {
     var problem: String?
     /// nil edits the look shared by all displays.
     var editedDisplay: String?
+    /// Whether the editor shows and changes the lock screen instead of the desktop.
+    var editsLockScreen = false
 
     private let store = SettingsStore.standard
     private var pendingSave: Task<Void, Never>?
@@ -41,20 +43,43 @@ final class AppModel {
         }
     }
 
-    var composition: Composition {
-        get { settings.composition(forDisplay: editedDisplay) }
+    var look: Look {
+        get { settings.look(forDisplay: editedDisplay) }
         set {
-            guard newValue != composition else { return }
-            if let editedDisplay { settings.displays[editedDisplay] = newValue } else { settings.shared = newValue }
+            guard newValue != look else { return }
+            settings.setLook(newValue, forDisplay: editedDisplay)
             scheduleSave()
         }
     }
+
+    /// What the editor's controls change. Without its own look, the lock screen shares the desktop's.
+    var composition: Composition {
+        get { editsLockScreen ? look.lock ?? look.desktop : look.desktop }
+        set { if editsLockScreen, look.lock != nil { look.lock = newValue } else { look.desktop = newValue } }
+    }
+
+    var lockScreenDiffers: Bool {
+        get { look.lock != nil }
+        set { look.lock = newValue ? look.lock ?? look.desktop : nil }
+    }
+
+    var quality: Quality {
+        get { settings.quality }
+        set {
+            guard newValue != settings.quality else { return }
+            settings.quality = newValue
+            scheduleSave()
+        }
+    }
+
+    /// The fastest refresh rate among the connected displays.
+    private(set) var fastestRate = 60
 
     var editedDisplayHasOwnLook: Bool { editedDisplay.map { settings.displays[$0] != nil } ?? false }
 
     func useSharedLook() {
         guard let editedDisplay else { return }
-        settings.displays[editedDisplay] = nil
+        settings.useSharedLook(forDisplay: editedDisplay)
         scheduleSave()
     }
 
@@ -89,6 +114,7 @@ final class AppModel {
                   let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }
             return Display(id: CFUUIDCreateString(nil, uuid) as String, name: screen.localizedName)
         }
+        fastestRate = NSScreen.screens.map(\.maximumFramesPerSecond).max() ?? 60
         if let editedDisplay, !displays.contains(where: { $0.id == editedDisplay }) { self.editedDisplay = nil }
         isWallpaperSelected = ExtensionRegistrar.isSelectedAsWallpaper()
         isSystemClockHidden = SystemClock.lockScreen.isHidden

@@ -9,7 +9,6 @@ struct NumeralFace: ClockFace {
         FaceOptions.format,
         SceneOption("seconds", "Seconds", .toggle, default: .bool(false)),
         SceneOption("date", "Date", .toggle, default: .bool(true)),
-        FaceOptions.lock,
     ])
 
     func content(_ part: ClockPart, at moment: Moment, options: ResolvedOptions) -> [String]? {

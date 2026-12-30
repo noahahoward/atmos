@@ -48,8 +48,9 @@ final class SurfaceRegistry {
             do {
                 guard let context = makeRemoteContext(displayID: destination.displayID) else { throw RenderingError.resourceCreationFailed("remote context") }
                 let uuid = destination.displayID.flatMap(Self.displayUUID)
+                let settings = SettingsReader.shared.current()
                 let surface = try WallpaperSurface(
-                    composition: SettingsReader.shared.current().composition(forDisplay: uuid),
+                    look: settings.look(forDisplay: uuid), quality: settings.quality,
                     size: destination.size, scale: destination.scale, displayID: destination.displayID,
                     state: PlaybackState(isPreview: destination.isPreview))
                 Self.applyPower(to: surface)
@@ -70,9 +71,10 @@ final class SurfaceRegistry {
     func update(_ id: UUID, mode: PresentationMode, isActive: Bool) {
         queue.async { [self] in
             guard let surface = entries[id]?.surface else { return extensionLog("update for unknown wallpaper \(id.uuidString.prefix(8))") }
+            let pace = surface.takePace()
             surface.setPlayback { $0.mode = mode; $0.isActive = isActive }
             let status = surface.status
-            extensionLog("update \(id.uuidString.prefix(8)) mode=\(mode) active=\(isActive) rate=\(status.frameRate) frames=\(status.frames)")
+            extensionLog("update \(id.uuidString.prefix(8)) mode=\(mode) active=\(isActive) rate=\(status.frameRate) synced=\(status.isSynced) size=\(status.width)x\(status.height) before: \(pace.summary)")
         }
     }
 
@@ -128,7 +130,10 @@ final class SurfaceRegistry {
 
     private func applySettings() {
         let settings = SettingsReader.shared.current()
-        for entry in entries.values { entry.surface.setComposition(settings.composition(forDisplay: entry.displayUUID)) }
+        for entry in entries.values {
+            entry.surface.setLook(settings.look(forDisplay: entry.displayUUID))
+            entry.surface.setQuality(settings.quality)
+        }
         extensionLog("settings applied to \(entries.count) surface(s)")
     }
 

@@ -80,7 +80,7 @@ struct Moment {
 
 /// Options shared by faces, so a choice carries over when the face changes.
 enum FaceOptions {
-    static let required = ["color", "material", "frost", "depth", "scale", "position", "lock"]
+    static let required = ["color", "material", "frost", "depth", "scale", "position"]
 
     static let color = SceneOption("color", "Color", .color(["#FFFFFF", "#F4E9D8", "#FFC9A3", "#BFD9F2", "#C9E4D0", "#10151C"]), default: .text("#FFFFFF"))
     static let accent = SceneOption("accent", "Accent", .color(["#FF9F43", "#FF5A4F", "#FFD84D", "#5EE0A0", "#5BB8FF", "#C79BFF"]), default: .text("#FF9F43"))
@@ -102,7 +102,6 @@ enum FaceOptions {
             .init("bottomLeft", "Bottom left"), .init("bottomRight", "Bottom right"),
         ]), default: .text("center")),
     ]
-    static let lock = SceneOption("lock", "Show on lock screen", .toggle, default: .bool(true))
 }
 
 enum Typeface {

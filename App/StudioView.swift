@@ -4,12 +4,11 @@ import SwiftUI
 
 struct StudioView: View {
     @Bindable var model: AppModel
-    @State private var isLocked = false
     @State private var isScrubbing = false
     @State private var hour = 12.0
 
     var body: some View {
-        ScenePreview(composition: model.composition, isLocked: isLocked, hour: isScrubbing ? hour : nil, trailingInset: coveredWidth)
+        ScenePreview(look: model.look, quality: model.quality, isLocked: model.editsLockScreen, hour: isScrubbing ? hour : nil, trailingInset: coveredWidth)
             .overlay(alignment: .bottom) { previewControls.padding(16).padding(.trailing, coveredWidth) }
             .overlay(alignment: .trailing) {
                 if showsInspector {
@@ -29,11 +28,6 @@ struct StudioView: View {
 
     private var previewControls: some View {
         HStack(spacing: 14) {
-            Picker("Preview", selection: $isLocked) {
-                Text("Desktop").tag(false)
-                Text("Lock Screen").tag(true)
-            }
-            .pickerStyle(.segmented).labelsHidden().fixedSize()
             Slider(value: Binding(get: { isScrubbing ? hour : DaylightClock(date: Date()).hour }, set: { hour = $0; isScrubbing = true }), in: 0...23.99) { Text("Preview time of day") }
                 .labelsHidden().frame(maxWidth: 220)
             Button("Now") { isScrubbing = false }.disabled(!isScrubbing)
@@ -70,6 +64,26 @@ struct StudioView: View {
                     if model.editedDisplayHasOwnLook { Button("Use the Shared Look") { model.useSharedLook() } }
                 }
             }
+            Section {
+                Picker("Edit the look of", selection: $model.editsLockScreen) {
+                    Text("Desktop").tag(false)
+                    Text("Lock Screen").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden()
+                if model.editsLockScreen {
+                    Toggle(isOn: $model.lockScreenDiffers) {
+                        Text("Different from desktop")
+                        Text(model.lockScreenDiffers ? "Changes below affect only the lock screen and screen saver." : "Changes below also affect the desktop.")
+                    }
+                    Toggle(isOn: Binding(get: { model.isSystemClockHidden }, set: { model.setSystemClockHidden($0) })) {
+                        Text("Hide macOS clock")
+                        Text(model.isSystemClockManaged ? "Your organization manages this setting." : "Stays hidden until you turn this off, even without Atmos.")
+                    }
+                    .disabled(model.isSystemClockManaged)
+                } else if !model.lockScreenDiffers {
+                    Text("The lock screen looks the same. To change that, choose Lock Screen.").font(.callout).foregroundStyle(.secondary)
+                }
+            }
             let backdrop = SceneCatalog.backdrop(model.composition.backdrop.sceneID)
             Section("Scene") {
                 // Options with the same meaning, such as palette, carry over to the new scene.
@@ -81,33 +95,40 @@ struct StudioView: View {
             Section("Clock") {
                 Toggle("Show clock", isOn: Binding(
                     get: { model.composition.clock != nil },
-                    set: { model.composition.clock = $0 ? hiddenClock : nil }))
+                    set: { isShown in
+                        if let clock = model.composition.clock { hiddenClock[model.editsLockScreen] = clock }
+                        model.composition.clock = isShown ? hiddenClock[model.editsLockScreen] ?? model.look.desktop.clock ?? model.look.lock?.clock ?? LayerSettings(sceneID: "numeral") : nil
+                    }))
                 if let clock = model.composition.clock {
                     // Options with the same meaning, such as color, carry over to the new face.
                     Picker("Face", selection: Binding(
                         get: { SceneCatalog.clock(clock.sceneID).id },
-                        set: { model.composition.clock?.sceneID = $0; hiddenClock = model.composition.clock ?? hiddenClock })) {
+                        set: { model.composition.clock?.sceneID = $0 })) {
                         ForEach(SceneCatalog.clocks) { Text($0.name).tag($0.id) }
                     }
                     ForEach(SceneCatalog.clock(clock.sceneID).visibleOptions(clock.values)) { option in
                         OptionControl(option: option, values: Binding(
                             get: { model.composition.clock?.values ?? [:] },
-                            set: { model.composition.clock?.values = $0; hiddenClock = model.composition.clock ?? hiddenClock }))
+                            set: { model.composition.clock?.values = $0 }))
                     }
                 }
             }
-            Section("Lock Screen") {
-                Toggle(isOn: Binding(get: { model.isSystemClockHidden }, set: { model.setSystemClockHidden($0) })) {
-                    Text("Hide macOS clock")
-                    Text(model.isSystemClockManaged ? "Your organization manages this setting." : "Stays hidden until you turn this off, even without Atmos.")
+            Section("Quality on All Displays") {
+                Picker("Frame rate", selection: $model.quality.frameRate) {
+                    Text("Full (\(model.fastestRate) fps)").tag(Int?.none)
+                    ForEach([60, 30].filter { $0 < model.fastestRate }, id: \.self) { Text("\($0) fps").tag(Int?.some($0)) }
                 }
-                .disabled(model.isSystemClockManaged)
+                Picker("Resolution", selection: $model.quality.resolution) {
+                    Text("Full").tag(1.0)
+                    Text("75%").tag(0.75)
+                    Text("50%").tag(0.5)
+                }
             }
         }
         .formStyle(.grouped)
         .scrollContentBackground(.hidden)
     }
 
-    /// Remembers the clock's look while it is switched off.
-    @State private var hiddenClock = LayerSettings(sceneID: "numeral")
+    /// Remembers each clock's look while it is switched off, by whether it belongs to the lock screen.
+    @State private var hiddenClock: [Bool: LayerSettings] = [:]
 }

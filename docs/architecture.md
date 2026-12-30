@@ -32,13 +32,22 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
 - **Settings use a plain file**, because App Groups are a poor fit for ad hoc signing. A malformed file is kept
   aside, and a file from a newer version is never overwritten.
 - **Shaders compile from source at launch**, so building does not need Xcode's separate Metal toolchain.
-- **Playback rules are one pure value type**, `PlaybackState`: 30 fps normally, 10 in Low Power Mode or when hot,
-  15 for System Settings previews, 1 while windows cover at least 90% of the desktop, and nothing while the display
-  sleeps. The extension checks window frames twice a second, because macOS does not report coverage. It cannot tell
-  that a window's contents are see-through, so the scene also slows behind a full-size translucent window.
+- **Playback rules are one pure value type**, `PlaybackState`: the display's own refresh rate or the user's limit, at most
+  30 fps in Low Power Mode or when hot, 15 for System Settings previews, 1 while windows cover at least 90% of the
+  desktop, and nothing while the display sleeps. The extension checks window frames twice a second, because macOS does not
+  report coverage. It cannot tell that a window's contents are see-through, so the scene also slows behind a full-size
+  translucent window.
+- **Frames follow the display's refresh** through `CVDisplayLink`, which works without a window. `FrameDriver` falls back to
+  a timer if that signal stops, because a stalled signal would freeze the lock screen.
+- **The next second's clock is drawn ahead of time**, off the frame's own queue, because building glass digits can take
+  longer than a 120 Hz frame.
+- **A `Look` holds the desktop's composition and, optionally, the lock screen's.** Both stay loaded and cross-fade when
+  macOS reports a mode change. The screen saver uses the lock screen's, since it leads there.
+- **Settings only ever gain optional keys**, so files from older versions keep loading.
 
 ## Known limitations
 
 - Sunrise and sunset are fixed at 06:00 and 19:00. Real times need the user's location.
+- `CVDisplayLink` is deprecated, but its replacements need a window or screen object. Energy use at full rate is not measured.
 - The compiler gives two actor-isolation warnings for `AVSampleBufferDisplayLayer`, which is used off the main thread.
 - No HTML scenes, community scenes, or desktop-window fallback yet.

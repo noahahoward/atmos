@@ -1,4 +1,6 @@
-// Renders stills for visual review.  usage: atmos-stills <output dir> [faces|scenes]
+// Renders stills for visual review, or times drawing with your saved settings.
+// usage: atmos-stills <output dir> [faces|scenes]
+//        atmos-stills pace <width> <height>
 import AtmosCore
 import AtmosRendering
 import Foundation
@@ -6,6 +8,20 @@ import ImageIO
 import UniformTypeIdentifiers
 
 guard let path = CommandLine.arguments.dropFirst().first else { print("usage: atmos-stills <output dir> [faces|scenes]"); exit(2) }
+if path == "pace" {
+    let size = CommandLine.arguments.dropFirst(2).compactMap(Double.init)
+    guard size.count == 2 else { print("usage: atmos-stills pace <width> <height>"); exit(2) }
+    let settings = try SettingsStore.standard.load() ?? AtmosSettings()
+    let surface = try WallpaperSurface(look: settings.look(forDisplay: nil), size: CGSize(width: size[0], height: size[1]), scale: 1)
+    Thread.sleep(forTimeInterval: 1)
+    for _ in 0..<6 {
+        _ = surface.takePace()
+        Thread.sleep(forTimeInterval: 2)
+        print(surface.takePace().summary, "synced:", surface.status.isSynced)
+    }
+    surface.stop()
+    exit(0)
+}
 let output = URL(filePath: path)
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 

@@ -91,7 +91,7 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
 
 @Suite(.serialized) struct SurfaceTests {
     private func surface(preview: Bool = false) throws -> WallpaperSurface {
-        try WallpaperSurface(composition: .standard, size: CGSize(width: 320, height: 200), scale: 1, state: PlaybackState(isPreview: preview))
+        try WallpaperSurface(look: Look(.standard), size: CGSize(width: 320, height: 200), scale: 1, state: PlaybackState(isPreview: preview))
     }
 
     @Test func hasAFrameImmediately() throws { #expect(try surface().currentFrame() != nil) }
@@ -99,8 +99,9 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
     @Test func animatesPausesAndResumes() async throws {
         let surface = try surface()
         try await Task.sleep(for: .seconds(1))
-        let running = surface.status.frames
-        #expect((20...36).contains(running))
+        let running = surface.status, rate = Double(running.frameRate)
+        #expect(rate >= 24)
+        #expect((rate * 0.6...rate * 1.2 + 2).contains(Double(running.frames)))
         surface.setPlayback { $0.isActive = false }
         let paused = surface.status.frames
         try await Task.sleep(for: .milliseconds(400))
@@ -124,9 +125,86 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         let surface = try surface()
         surface.setPlayback { $0.isActive = false }
         let before = surface.status.frames
-        surface.setComposition(Composition(backdrop: LayerSettings(sceneID: "ridgeline"), clock: nil))
+        surface.setLook(Look(Composition(backdrop: LayerSettings(sceneID: "ridgeline"), clock: nil)))
         #expect(surface.status.frames == before + 1)
         surface.stop()
+    }
+
+    private func bytes(_ surface: WallpaperSurface) throws -> Data {
+        let frame = try #require(surface.currentFrame())
+        CVPixelBufferLockBaseAddress(frame, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
+        return Data(bytes: CVPixelBufferGetBaseAddress(frame)!, count: CVPixelBufferGetBytesPerRow(frame) * CVPixelBufferGetHeight(frame))
+    }
+    private static let still = LayerSettings(sceneID: "ridgeline", values: ["motion": .number(0), "time": .text("day")])
+    private let bare = Composition(backdrop: still, clock: nil), withClock = Composition(backdrop: still, clock: LayerSettings(sceneID: "numeral"))
+
+    @Test func lockScreenShowsItsOwnLook() async throws {
+        let surface = try surface()
+        surface.setDateSource { noon }
+        surface.setLook(Look(bare, lock: withClock))
+        try await Task.sleep(for: .milliseconds(200))
+        let desktop = try bytes(surface)
+        surface.setPlayback { $0.mode = .locked }
+        try await Task.sleep(for: .milliseconds(150))
+        let fading = try bytes(surface)
+        try await Task.sleep(for: .milliseconds(700))
+        let locked = try bytes(surface)
+        #expect(Set([desktop, fading, locked]).count == 3)
+        surface.setPlayback { $0.mode = .desktop }
+        try await Task.sleep(for: .milliseconds(850))
+        #expect(try bytes(surface) == desktop)
+        // Without its own look, the lock screen matches the desktop.
+        surface.setLook(Look(bare))
+        surface.setPlayback { $0.mode = .locked }
+        try await Task.sleep(for: .milliseconds(850))
+        #expect(try bytes(surface) == desktop)
+        surface.stop()
+    }
+
+    @Test(arguments: [true, false]) func hiddenSurfaceSwitchesLookAtOnce(isCovered: Bool) throws {
+        let surface = try surface()
+        surface.setDateSource { noon }
+        surface.setLook(Look(bare, lock: withClock))
+        surface.setPlayback { $0.isActive = isCovered; $0.isCovered = isCovered; $0.mode = .locked }
+        _ = surface.status
+        surface.setPlayback { $0.mode = .desktop }
+        let desktop = try bytes(surface)
+        surface.setLook(Look(bare))
+        surface.setPlayback { $0.isActive = false }
+        #expect(try bytes(surface) == desktop)
+        surface.stop()
+    }
+
+    @Test func qualityLimitsRateAndSize() async throws {
+        let surface = try surface()
+        surface.setQuality(Quality(frameRate: 30, resolution: 0.5))
+        _ = surface.takePace()
+        try await Task.sleep(for: .seconds(1))
+        let pace = surface.takePace()
+        #expect((20...33).contains(pace.frames))
+        #expect(CVPixelBufferGetWidth(try #require(surface.currentFrame())) == 160)
+        surface.setQuality(Quality(resolution: .nan))
+        #expect(surface.status.width == 320)
+        surface.stop()
+    }
+
+    @Test func preparedClockMatchesAFreshOne() async throws {
+        let look = Composition(backdrop: Self.still, clock: LayerSettings(sceneID: "numeral", values: ["seconds": .bool(true), "material": .text("glass")]))
+        let pool = try FrameRenderer.makePool(width: 480, height: 300), next = noon.addingTimeInterval(1)
+        func draw(_ renderer: FrameRenderer, _ date: Date) throws -> Data {
+            let buffer = try FrameRenderer.makeBuffer(from: pool)
+            try renderer.render(into: buffer, date: date, motion: 0)
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            return Data(bytes: CVPixelBufferGetBaseAddress(buffer)!, count: CVPixelBufferGetBytesPerRow(buffer) * 300)
+        }
+        let running = try FrameRenderer(composition: look)
+        let now = try draw(running, noon)
+        running.prepareClock(for: next, width: 480, height: 300)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(try draw(running, noon) == now)
+        #expect(try draw(running, next) == draw(FrameRenderer(composition: look), next))
     }
 
     @Test func resizeChangesTheFrame() throws {
@@ -161,7 +239,7 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
 
     /// Catches options that do nothing.
     @Test(arguments: ids) func everyOptionChangesTheFace(id: String) throws {
-        for option in SceneCatalog.clock(id).options where option.id != "lock" {
+        for option in SceneCatalog.clock(id).options {
             var base: [String: OptionValue] = [:]
             if let condition = option.shownWhen { base[condition.option] = condition.value }
             let candidates: [OptionValue] = switch (option.kind, option.defaultValue) {

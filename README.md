@@ -32,8 +32,13 @@ Apple explains the setting [here](https://support.apple.com/guide/mac-help/mh406
 
 ### Hide the macOS lock screen clock
 
-macOS draws its own clock over the wallpaper. To see only the Atmos one, open Atmos and turn on **Hide macOS clock**
-under Lock Screen. This changes a macOS setting, so turn it off again before you remove Atmos.
+macOS draws its own clock over the wallpaper. To see only the Atmos one, open Atmos, choose
+**Lock Screen** at the top of the controls, and turn on **Hide macOS clock**. This changes a macOS setting, so turn it off again before you remove Atmos.
+
+### Give the lock screen its own look
+
+Choose **Lock Screen** at the top of the controls and turn on **Different from desktop**. For a clock on the lock screen
+only, then choose **Desktop** and turn off **Show clock**. The screen saver uses the lock screen's look.
 
 ## About
 
