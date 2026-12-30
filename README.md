@@ -4,7 +4,7 @@ Live, customizable wallpaper for the macOS desktop **and lock screen**. Free, an
 
 ## Install
 
-Requires macOS 26 or later. Paste this into Terminal:
+Requires a Mac with Apple silicon (M1 or later) and macOS 26 or later. Paste this into Terminal:
 
 ```sh
 curl -fL https://github.com/noahahoward/atmos/releases/latest/download/Atmos.zip -o /tmp/Atmos.zip \
