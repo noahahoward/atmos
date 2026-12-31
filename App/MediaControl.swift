@@ -40,6 +40,7 @@ struct MediaControl: View {
             Text("Photos, videos, GIFs, HTML pages and Wallpaper Engine's web or video wallpapers. Sound is always off.").font(.caption).foregroundStyle(.secondary)
             if let current = MediaReference(text), YouTubeVideo(current.place) != nil, let url = URL(string: current.place) {
                 Link("Watch on YouTube", destination: url)
+                Text("Plays in YouTube's own player, without sound. Clicks, keys and media keys can't reach it, so it won't pause by accident.").font(.caption).foregroundStyle(.secondary)
             }
             if MediaReference(text)?.kind == .link {
                 Text("This page loads from the internet, and its site can see that your Mac is showing it.").font(.caption).foregroundStyle(.secondary)

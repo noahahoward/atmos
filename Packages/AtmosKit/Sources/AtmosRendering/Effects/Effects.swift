@@ -139,7 +139,7 @@ enum Effects {
 enum Parallax {
     static let descriptor = SceneDescriptor(id: "parallax", name: "Parallax", options: [
         SceneOption("strength", "Strength", .range(0...1), default: .number(0.5)),
-        SceneOption("faces", "Move the clock and widgets", .toggle, default: .bool(true)),
+        SceneOption("faces", "Move the clock", .toggle, default: .bool(true)),
     ])
     static func options(_ composition: Composition) -> ResolvedOptions? {
         composition.effects.first { $0.sceneID == descriptor.id }.map { descriptor.resolve($0.values) }

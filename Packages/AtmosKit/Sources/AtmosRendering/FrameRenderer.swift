@@ -44,7 +44,6 @@ public final class FrameRenderer {
     private let commands: any MTLCommandQueue
     private let pipelines: FacePipelines
     private let clock: FaceLayer
-    private var widgets: [UUID: FaceLayer] = [:]
     private var mark: MarkLayer?
     /// For tests, which stay off the internet.
     var markImage: CGImage?
@@ -53,11 +52,9 @@ public final class FrameRenderer {
     private let shadePipeline: any MTLRenderPipelineState
     private var textures: CVMetalTextureCache?
     public var composition: Composition
-    /// Pixels at the right edge the clock and widgets keep clear of, for controls floating over a preview.
+    /// Pixels at the right edge the clock keeps clear of, for controls floating over a preview.
     public var clockTrailingInset: Float = 0
     public var clockRedrawCount: Int { clock.redrawCount }
-    /// Where widgets get facts about this Mac.
-    var readings: @Sendable (SystemReadings.Needs) -> SystemReadings = { SystemReadings.latest($0) }
     /// A strip behind the menu bar that makes macOS choose a certain color for its text.
     public struct MenuBarShade: Hashable, Sendable {
         /// 0 for a dark strip, 1 for a light one.
@@ -70,23 +67,15 @@ public final class FrameRenderer {
     }
     public var menuBarShade: MenuBarShade?
 
-    /// Hides what only the user should see. On until the caller knows that nobody else can look.
-    public var isLocked = true
-    private var currentReadings: SystemReadings {
-        let places = composition.widgets.compactMap { widget -> Place? in
-            guard case .text(let text) = widget.layer.values["place"] else { return nil }
-            return Place(text)
-        }
-        var readings = readings(.init(places: places, calendar: showsPrivateDetails))
-        readings.isLocked = isLocked
-        return readings
-    }
+    /// Whether YouTube's player shows beneath this picture, which is then clear except for the clock.
+    public var showsPlayer: Bool { !isStill && LivePlayer.source(of: composition) != nil }
+
     /// Where the pointer is, -1 to 1 from the middle to each edge, with y pointing up. Ease it for a smooth view.
     public var pointer = SIMD2<Float>()
     public var isCalm = false, isIdle = false, isStill = false
     /// Pixels for each point.
     public var scale: Float = 2
-    /// Whether the clock and widgets may move with the pointer. Off in the editor, where they must stay under their handles.
+    /// Whether the clock may move with the pointer. Off in the editor.
     public var movesFaces = true
     public var followsPointer: Bool { !isCalm && (Parallax.options(composition) != nil || composition.backdrop.sceneID == OwnScene.descriptor.id) }
     private var parallax: (scene: SIMD2<Float>, faces: SIMD2<Float>, range: Float) {
@@ -94,7 +83,6 @@ public final class FrameRenderer {
         let range = Float(options.number("strength")) * 0.030, look = pointer * range
         return (look, options.bool("faces") && movesFaces ? look * 0.45 : .zero, range)
     }
-    var showsPrivateDetails: Bool { composition.widgets.contains { $0.layer.sceneID == CalendarWidget.id } }
 
     public init(composition: Composition, backdrops: BackdropPool = BackdropPool()) throws {
         guard let device = MTLCreateSystemDefaultDevice(), let commands = device.makeCommandQueue() else { throw RenderingError.noMetalDevice }
@@ -106,7 +94,7 @@ public final class FrameRenderer {
         clock = FaceLayer(device: device, pipelines: pipelines)
         overlayPipeline = try makePipeline(device: device, source: """
         fragment float4 overlay(float4 position [[position]], constant float &opacity [[buffer(0)]], texture2d<float> image [[texture(0)]]) {
-            return float4(image.read(uint2(position.xy)).rgb, 1) * opacity;
+            return image.read(uint2(position.xy)) * opacity;
         }
         """, fragment: "overlay", pixelFormat: Self.pixelFormat, blended: true)
         shadePipeline = try makePipeline(device: device, source: """
@@ -126,14 +114,17 @@ public final class FrameRenderer {
         guard CVMetalTextureCacheCreate(nil, nil, device, nil, &textures) == kCVReturnSuccess else { throw RenderingError.resourceCreationFailed("texture cache") }
     }
 
-    /// Draws the parts of the clock and widgets that change by `date` ahead of time.
-    public func prepareFaces(for date: Date, width: Int, height: Int) {
-        let size = SIMD2(Float(width), Float(height)), readings = currentReadings
-        if let settings = composition.clock { clock.prepare(SceneCatalog.clockFace(settings.sceneID), settings, date: date, readings: readings, size: size) }
-        let layout = layout(size)
-        for widget in composition.widgets {
-            if let placed = layout.placed(widget) { widgets[widget.id]?.prepare(placed.face, widget.layer, date: date, readings: readings, size: size) }
-        }
+    /// Glass bends what is behind it, and what is in YouTube's player is not Atmos's to bend. Over it, the clock is solid.
+    private var clockSettings: LayerSettings? {
+        guard showsPlayer, var settings = composition.clock else { return composition.clock }
+        settings.values["material"] = .text("solid")
+        return settings
+    }
+
+    /// Draws the parts of the clock that change by `date` ahead of time.
+    public func prepareClock(for date: Date, width: Int, height: Int) {
+        guard let settings = clockSettings else { return }
+        clock.prepare(SceneCatalog.clockFace(settings.sceneID), settings, date: date, size: SIMD2(Float(width), Float(height)))
     }
 
     /// - Parameter overlay: an image of the same size to lay on top, for fading between two looks.
@@ -143,36 +134,39 @@ public final class FrameRenderer {
                        completion: (@Sendable ((any Error)?) -> Void)? = nil) throws {
         let type = SceneCatalog.backdropType(composition.backdrop.sceneID)
         let backdropOptions = type.descriptor.resolve(composition.backdrop.values)
-        let backdrop = try backdrops.scene(type, backdropOptions, device: device, pixelFormat: Self.pixelFormat)
+        let showsPlayer = showsPlayer
+        let backdrop = showsPlayer ? nil : try backdrops.scene(type, backdropOptions, device: device, pixelFormat: Self.pixelFormat)
         let width = CVPixelBufferGetWidth(pixels), height = CVPixelBufferGetHeight(pixels)
         let wrapped = try wrap(pixels), wrappedOverlay = try overlay.map { try wrap($0.pixels) }
         guard let target = CVMetalTextureGetTexture(wrapped), let buffer = commands.makeCommandBuffer()
         else { throw RenderingError.resourceCreationFailed("frame target") }
         defer { CVMetalTextureCacheFlush(textures!, 0) }
         let size = SIMD2(Float(width), Float(height))
-        let parallax = parallax, active = EffectLayer.active(composition)
+        let parallax = parallax, active = showsPlayer ? [] : EffectLayer.active(composition)
         let context = FrameContext(size: size, daylight: DaylightClock(date: date), localHour: DaylightClock.localHour(of: date), motion: motion, look: parallax.scene, lookRange: parallax.range,
                                    pointer: pointer, isCalm: isCalm, isIdle: isIdle, isStill: isStill, scale: scale)
         // Things in front move against the view. Pixels count down the screen, and `look` counts up.
-        var faces = try placeFaces(date: date, size: size, shift: SIMD2(-parallax.faces.x, parallax.faces.y) * size.y, in: buffer)
+        var face = try clockSettings.map {
+            try clock.place(SceneCatalog.clockFace($0.sceneID), $0, trailingInset: clockTrailingInset, shift: SIMD2(-parallax.faces.x, parallax.faces.y) * size.y, date: date, size: size, in: buffer)
+        }
         let effects = active.isEmpty ? nil : try backdrops.effects(device: device, pixelFormat: Self.pixelFormat)
-        var encoder = try Self.beginPass(on: active.isEmpty ? target : effects!.sceneTexture(like: target), keeping: false, in: buffer)
-        backdrop.encode(into: encoder, context: context, options: backdropOptions)
+        var encoder = try Self.beginPass(on: active.isEmpty ? target : effects!.sceneTexture(like: target), keeping: false, isClear: showsPlayer, in: buffer)
+        backdrop?.encode(into: encoder, context: context, options: backdropOptions)
         if let effects, !active.isEmpty {
             encoder.endEncoding()
             try effects.draw(active, context: context, target: target, in: buffer)
             encoder = try Self.beginPass(on: target, keeping: true, in: buffer)
         }
-        for face in faces { face.layer.drawUnder(face.placed, into: encoder) }
-        if faces.contains(where: \.placed.isGlass) {
+        if let face { clock.drawUnder(face, into: encoder) }
+        if face?.isGlass == true {
             // Glass needs everything beneath it finished to look through.
             encoder.endEncoding()
-            for index in faces.indices where faces[index].placed.isGlass { try faces[index].layer.captureBackground(for: &faces[index].placed, target: target, in: buffer) }
+            try clock.captureBackground(for: &face!, target: target, in: buffer)
             encoder = try Self.beginPass(on: target, keeping: true, in: buffer)
         }
-        for face in faces { face.layer.draw(face.placed, into: encoder) }
+        if let face { clock.draw(face, into: encoder) }
         // Over everything, because it must be shown as it is.
-        if !isStill, YouTubeMark.isNeeded(composition), let image = markImage ?? YouTubeMark.shared.image() {
+        if showsPlayer, let image = markImage ?? YouTubeMark.shared.image() {
             if mark == nil { mark = try MarkLayer(device: device, pixelFormat: Self.pixelFormat) }
             mark?.draw(image, size: size, scale: scale, trailingInset: clockTrailingInset, in: buffer, into: encoder)
         }
@@ -197,29 +191,6 @@ public final class FrameRenderer {
         if let error = buffer.error { throw error }
     }
 
-    private func layout(_ size: SIMD2<Float>) -> WidgetLayout {
-        WidgetLayout(composition, in: CGSize(width: Double(size.x), height: Double(size.y)), trailingInset: CGFloat(clockTrailingInset))
-    }
-
-    /// The clock, then the widgets, bottom to top.
-    private func placeFaces(date: Date, size: SIMD2<Float>, shift: SIMD2<Float>, in buffer: any MTLCommandBuffer) throws -> [(layer: FaceLayer, placed: FaceLayer.Placed)] {
-        let readings = currentReadings
-        var faces: [(layer: FaceLayer, placed: FaceLayer.Placed)] = []
-        if let settings = composition.clock {
-            faces.append((clock, try clock.place(SceneCatalog.clockFace(settings.sceneID), settings, at: .named(trailingInset: clockTrailingInset), shift: shift,
-                                                 date: date, readings: readings, size: size, in: buffer)))
-        }
-        if widgets.count > composition.widgets.count { widgets = widgets.filter { id, _ in composition.widgets.contains { $0.id == id } } }
-        let layout = layout(size)
-        for widget in composition.widgets {
-            guard let (face, frame) = layout.placed(widget) else { continue }
-            let layer = widgets[widget.id] ?? FaceLayer(device: device, pipelines: pipelines)
-            widgets[widget.id] = layer
-            faces.append((layer, try layer.place(face, widget.layer, at: .frame(frame), shift: shift, date: date, readings: readings, size: size, in: buffer)))
-        }
-        return faces
-    }
-
     private func wrap(_ pixels: CVPixelBuffer) throws -> CVMetalTexture {
         var wrapped: CVMetalTexture?
         CVMetalTextureCacheCreateTextureFromImage(nil, textures!, pixels, nil, Self.pixelFormat, CVPixelBufferGetWidth(pixels), CVPixelBufferGetHeight(pixels), 0, &wrapped)
@@ -227,10 +198,11 @@ public final class FrameRenderer {
         return wrapped
     }
 
-    private static func beginPass(on target: any MTLTexture, keeping: Bool, in buffer: any MTLCommandBuffer) throws -> any MTLRenderCommandEncoder {
+    private static func beginPass(on target: any MTLTexture, keeping: Bool, isClear: Bool = false, in buffer: any MTLCommandBuffer) throws -> any MTLRenderCommandEncoder {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
-        pass.colorAttachments[0].loadAction = keeping ? .load : .dontCare
+        pass.colorAttachments[0].loadAction = keeping ? .load : isClear ? .clear : .dontCare
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         pass.colorAttachments[0].storeAction = .store
         guard let encoder = buffer.makeRenderCommandEncoder(descriptor: pass) else { throw RenderingError.resourceCreationFailed("encoder") }
         return encoder
@@ -255,17 +227,10 @@ public final class FrameRenderer {
         return pixels
     }
 
-    /// A still image, for thumbnails and tests. May be saved, so it never contains calendar events.
+    /// A still image, for thumbnails and tests.
     public static func image(of composition: Composition, width: Int, height: Int, date: Date, motion: Double = 0) throws -> CGImage {
         let pixels = try makeBuffer(from: makePool(width: width, height: height))
-        let renderer = try FrameRenderer(composition: composition), readings = renderer.readings
-        renderer.readings = { needs in
-            var needs = needs
-            needs.calendar = false
-            var result = readings(needs)
-            result.calendar = .events([])
-            return result
-        }
+        let renderer = try FrameRenderer(composition: composition)
         renderer.isStill = true
         try renderer.render(into: pixels, date: date, motion: motion)
         CVPixelBufferLockBaseAddress(pixels, .readOnly)

@@ -6,46 +6,21 @@ public struct LayerSettings: Codable, Hashable, Sendable {
     public init(sceneID: String, values: [String: OptionValue] = [:]) { self.sceneID = sceneID; self.values = values }
 }
 
-/// One widget and its place.
-public struct WidgetSettings: Codable, Hashable, Sendable, Identifiable {
-    public let id: UUID
-    public var layer: LayerSettings
-    /// 0 is against the left or top margin and 1 against the right or bottom one, on a display of any shape.
-    public var x: Double, y: Double
-    /// The clock's slot this widget fills, if the clock has that slot open. Otherwise it goes to its own place.
-    public var slot: Int?
-
-    public init(id: UUID = UUID(), layer: LayerSettings, x: Double, y: Double, slot: Int? = nil) {
-        self.id = id; self.layer = layer; self.x = Self.usable(x); self.y = Self.usable(y); self.slot = slot
-    }
-
-    public init(from decoder: any Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        self.init(id: try values.decode(UUID.self, forKey: .id), layer: try values.decode(LayerSettings.self, forKey: .layer),
-                  x: try values.decode(Double.self, forKey: .x), y: try values.decode(Double.self, forKey: .y), slot: try values.decodeIfPresent(Int.self, forKey: .slot))
-    }
-
-    private static func usable(_ share: Double) -> Double { share.isFinite ? min(max(share, 0), 1) : 0.5 }
-}
-
 /// What one display shows.
 public struct Composition: Codable, Hashable, Sendable {
     public var backdrop: LayerSettings
     public var clock: LayerSettings?
-    /// Bottom to top.
-    public var widgets: [WidgetSettings]
     /// The effects that are on. Their order here does not matter.
     public var effects: [LayerSettings]
-    public init(backdrop: LayerSettings, clock: LayerSettings?, widgets: [WidgetSettings] = [], effects: [LayerSettings] = []) {
-        self.backdrop = backdrop; self.clock = clock; self.widgets = widgets; self.effects = effects
+    public init(backdrop: LayerSettings, clock: LayerSettings?, effects: [LayerSettings] = []) {
+        self.backdrop = backdrop; self.clock = clock; self.effects = effects
     }
 
-    /// Widgets and effects arrived after version 0.2.0.
+    /// Effects arrived after version 0.2.0. Files from versions with widgets still load, without them.
     public init(from decoder: any Decoder) throws {
         let values = try decoder.container(keyedBy: CodingKeys.self)
         backdrop = try values.decode(LayerSettings.self, forKey: .backdrop)
         clock = try values.decodeIfPresent(LayerSettings.self, forKey: .clock)
-        widgets = try values.decodeIfPresent([WidgetSettings].self, forKey: .widgets) ?? []
         effects = try values.decodeIfPresent([LayerSettings].self, forKey: .effects) ?? []
     }
 

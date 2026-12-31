@@ -11,9 +11,9 @@ enum ClockPart: CaseIterable {
     case over
 }
 
-/// A clock or widget drawn with Core Graphics.
+/// A clock drawn with Core Graphics.
 protocol ClockFace: Sendable {
-    /// Clocks must include every option in `FaceOptions.required`. Widgets need no position.
+    /// Must include every option in `FaceOptions.required`.
     var descriptor: SceneDescriptor { get }
     /// Everything that decides how `part` looks at this moment, besides the options. nil leaves the layer out.
     func content(_ part: ClockPart, at moment: Moment, options: ResolvedOptions) -> [String]?
@@ -22,35 +22,23 @@ protocol ClockFace: Sendable {
     func draw(_ part: ClockPart, at moment: Moment, options: ResolvedOptions, reference: CGFloat, size: CGSize, in context: CGContext)
     /// What colors the shapes when they are glass.
     func glassTint(_ options: ResolvedOptions) -> RGB
-    /// Panels that a widget can take the place of, for a face drawn at `size`, with y pointing up.
-    func slots(size: CGSize) -> [FaceSlot]
-}
-
-/// A panel in a clock face that can be switched off, leaving room for a widget.
-struct FaceSlot {
-    let rect: CGRect
-    /// The toggle that shows the face's own panel.
-    let option: String
-    let corner: CGFloat
 }
 
 extension ClockFace {
-    func slots(size: CGSize) -> [FaceSlot] { [] }
     func glassTint(_ options: ResolvedOptions) -> RGB { options.color("color") }
 }
 
 /// A time broken into the parts faces need.
 struct Moment {
-    let date: Date, hour: Int, minute: Int, second: Int, readings: SystemReadings
+    let date: Date, hour: Int, minute: Int, second: Int
     private let calendar: Calendar
 
-    init(_ date: Date, in zone: TimeZone = .current, readings: SystemReadings = SystemReadings()) {
+    init(_ date: Date, in zone: TimeZone = .current) {
         var calendar = Calendar.current
         calendar.timeZone = zone
         let parts = calendar.dateComponents([.hour, .minute, .second], from: date)
         self.calendar = calendar
         self.date = date
-        self.readings = readings
         hour = parts.hour ?? 0; minute = parts.minute ?? 0; second = parts.second ?? 0
     }
 

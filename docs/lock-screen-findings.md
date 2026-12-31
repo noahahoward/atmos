@@ -59,6 +59,13 @@ the displays. WebKit stops pages it believes are out of sight; the private `_set
 `takeSnapshot` without waiting for screen updates returns a full-size picture in about 20 ms, and two requests at a time reach 60 a second
 at two thirds of the size.
 
+A web view can also be shown live. Hosting its window's context with `CALayerHost` inside the wallpaper's layer tree works on the
+desktop, as does moving the view's layer there. `CAPortalLayer` showed nothing.
+
+About a second after a reinstall, `pkd` tidies up the old copy and often unregisters the new one with it. macOS then falls back to
+one of its own wallpapers while still naming Atmos as the choice. `scripts/install.sh` waits until the registration has stayed for
+three seconds, and the app checks a few times when it opens.
+
 ## Not verified yet
 
 - Display sleep and wake, multiple displays, Spaces, fast user switching, and the login window after a restart.

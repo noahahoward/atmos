@@ -45,8 +45,7 @@ public struct LookFile: Codable, Sendable {
 
     private static func withoutPersonalFaces(_ composition: Composition) -> Composition {
         var composition = composition
-        // A weather city says where someone lives, and a countdown can name a person.
-        for index in composition.widgets.indices { composition.widgets[index].layer.values["place"] = nil }
+        // A countdown can name a person.
         composition.clock?.values["title"] = nil
         composition.clock?.values["target"] = nil
         return composition
@@ -63,16 +62,8 @@ public struct LookFile: Codable, Sendable {
         guard data.count < 1_000_000, let file = try? JSONDecoder().decode(LookFile.self, from: data), file.format == "atmos-look" else { throw Failure.notALook }
         guard file.version <= 1 else { throw Failure.newer }
         var saved = SavedLook(name: String(file.name.filter { !$0.isNewline }.prefix(60)), look: file.look)
-        saved.look.desktop = usable(saved.look.desktop)
-        saved.look.lock = saved.look.lock.map(usable)
+        saved.look = Look(withoutPersonal(saved.look.desktop), lock: saved.look.lock.map(withoutPersonal))
         return saved
     }
 
-    private static func usable(_ composition: Composition) -> Composition {
-        var composition = withoutPersonal(composition)
-        composition.widgets = Array(composition.widgets.prefix(12))
-        // Fresh identities, since two widgets must never share one.
-        composition.widgets = composition.widgets.map { WidgetSettings(layer: $0.layer, x: $0.x, y: $0.y, slot: $0.slot) }
-        return composition
-    }
 }

@@ -38,14 +38,31 @@ pluginkit -m -A -D -v -i io.github.noahahoward.atmos.wallpaper | awk -F '\t' '{p
   [ "$other" = "$app/$appex" ] && continue
   case "$other" in /*AtmosWallpaper.appex) echo "Unregistering $other"; pluginkit -r "$other" || true; "$lsregister" -u "${other%/Contents/Extensions/*}" || true ;; esac
 done
-"$lsregister" -f "$app"
-pluginkit -a "$app/$appex"
+is_registered() { pluginkit -m -v -i io.github.noahahoward.atmos.wallpaper | /usr/bin/grep -qF "$app/$appex"; }
+# About a second after a reinstall, macOS finishes tidying up the old copy and often drops the new one with it. So register until
+# it has stayed for three seconds.
+register() {
+  local calm=0
+  for _ in {1..60}; do
+    if is_registered; then calm=$((calm + 1)); else calm=0; "$lsregister" -f "$app"; pluginkit -a "$app/$appex"; fi
+    [ "$calm" -ge 6 ] && return 0
+    sleep 0.5
+  done
+  return 1
+}
+register || { echo "macOS did not register the wallpaper. Open Atmos, then choose it again in Wallpaper settings."; exit 1; }
 # Replacing the app stops its extension. If Atmos is the current wallpaper, macOS leaves the last frame frozen
 # until its wallpaper process restarts.
 store="$HOME/Library/Application Support/com.apple.wallpaper/Store/Index.plist"
 if plutil -p "$store" 2>/dev/null | /usr/bin/grep -c 'io.github.noahahoward.atmos.wallpaper' >/dev/null; then
-  killall WallpaperAgent 2>/dev/null || true
-  for _ in {1..20}; do pgrep -qf "$app/$appex" && break; sleep 0.5; done
-  pgrep -qf "$app/$appex" || { echo "Installed, but the wallpaper did not restart. Choose Atmos again in Wallpaper settings."; exit 1; }
+  is_running() { pgrep -qf "$app/$appex"; }
+  for attempt in 1 2 3; do
+    killall WallpaperAgent 2>/dev/null || true
+    for _ in {1..20}; do is_running && break; sleep 0.5; done
+    sleep 2
+    is_running && is_registered && break
+    [ "$attempt" = 3 ] && { echo "Installed, but the wallpaper did not restart. Open Atmos to bring it back."; exit 1; }
+    register || true
+  done
 fi
 echo "Installed $app"

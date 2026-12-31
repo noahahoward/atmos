@@ -74,6 +74,8 @@ final class OwnScene: BackdropScene {
         return switch reference.kind {
         case .photo: PhotoSource(library.url(of: reference)!, reference, device: device)
         case .video: VideoSource(library.url(of: reference)!, reference, device: device)
+        // YouTube never gets here: its own player shows instead. See `LivePlayer`.
+        case .link where YouTubeVideo(reference.place) != nil: nil
         case .page, .link: WebSource(reference, library: library, device: device)
         }
     }

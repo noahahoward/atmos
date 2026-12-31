@@ -40,7 +40,11 @@ final class AppModel {
             MainActor.assumeIsolated { self?.saveNow() }
         }
         Task {
-            do { try await ExtensionRegistrar.ensureRegistered() } catch { problem = "macOS did not accept the Atmos wallpaper: \(error.localizedDescription)" }
+            // Just after an update, macOS may drop the extension while tidying up the old copy, so look a few times.
+            for _ in 0..<4 {
+                do { try await ExtensionRegistrar.ensureRegistered() } catch { problem = "macOS did not accept the Atmos wallpaper: \(error.localizedDescription)"; break }
+                try? await Task.sleep(for: .seconds(1))
+            }
             await reviveWallpaper()
         }
     }
@@ -62,19 +66,6 @@ final class AppModel {
     var composition: Composition {
         get { editsLockScreen ? look.lock ?? look.desktop : look.desktop }
         set { if editsLockScreen, look.lock != nil { look.lock = newValue } else { look.desktop = newValue } }
-    }
-
-    private(set) var calendarAccess = CalendarStore.access
-
-    func requestCalendarAccess() {
-        Task {
-            calendarAccess = await CalendarStore.shared.requestAccess()
-            if case .events = calendarAccess { CalendarStore.postAllowed() }
-        }
-    }
-
-    func openCalendarPrivacy() {
-        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Calendars")!)
     }
 
     // MARK: - Saved looks
@@ -128,41 +119,20 @@ final class AppModel {
     func export(_ saved: SavedLook) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "\(saved.name).\(LookFile.fileExtension)"
-        panel.message = LookFile.leavesMediaBehind(saved.look) ? "Your photo, video, page or web address isn't included, only how it is shown." : "Weather cities, countdown names and dates aren't included."
+        panel.message = LookFile.leavesMediaBehind(saved.look) ? "Your photo, video, page or web address isn't included, only how it is shown." : "Countdown names and dates aren't included."
         guard panel.runModal() == .OK, let url = panel.url else { return }
         do { try LookFile(sharing: saved).data().write(to: url, options: .atomic) } catch { problem = "Couldn't export the look: \(error.localizedDescription)" }
+    }
+
+    /// Whether the edited look shows YouTube's player, which nothing but the clock may cover.
+    var showsPlayer: Bool {
+        guard composition.backdrop.sceneID == "own", case .text(let text) = composition.backdrop.values["source"], let media = MediaReference(text), media.kind == .link else { return false }
+        return YouTubeVideo(media.place) != nil
     }
 
     /// Whether any saved look shows this photo, video or page.
     func uses(_ item: MediaReference) -> Bool {
         settings.everyComposition.contains { $0.backdrop.values["source"] == .text(item.text) }
-    }
-
-    static let mostWidgets = 12
-    var selectedWidget: UUID?
-
-    func addWidget(_ sceneID: String) {
-        // The first free spot along the edges, so that new widgets neither pile up nor cover the clock.
-        let spots: [(Double, Double)] = [(1, 0), (0, 0), (0, 1), (1, 1), (1, 0.33), (0, 0.33), (1, 0.66), (0, 0.66), (0.5, 1), (0.5, 0), (0.25, 1), (0.75, 1)]
-        let taken = composition.widgets
-        let spot = spots.first { spot in !taken.contains { abs($0.x - spot.0) < 0.15 && abs($0.y - spot.1) < 0.15 } } ?? (0.5, 0.5)
-        let widget = WidgetSettings(layer: LayerSettings(sceneID: sceneID), x: spot.0, y: spot.1)
-        composition.widgets.append(widget)
-        selectedWidget = widget.id
-        if sceneID == "calendar" { requestCalendarAccess() }
-    }
-
-    /// Whether the widget fills one of the clock's panels.
-    func isInClock(_ widget: WidgetSettings) -> Bool { WidgetLayout(composition, in: CGSize(width: 1600, height: 1000)).slot(of: widget) != nil }
-
-    func updateWidget(_ id: UUID, _ change: (inout WidgetSettings) -> Void) {
-        guard let index = composition.widgets.firstIndex(where: { $0.id == id }) else { return }
-        change(&composition.widgets[index])
-    }
-
-    func removeWidget(_ id: UUID) {
-        composition.widgets.removeAll { $0.id == id }
-        if selectedWidget == id { selectedWidget = nil }
     }
 
     var lockScreenDiffers: Bool {
@@ -225,10 +195,6 @@ final class AppModel {
     }
 
     private func refresh() {
-        if calendarAccess != CalendarStore.access {
-            calendarAccess = CalendarStore.access
-            CalendarStore.shared.refresh()
-        }
         displays = NSScreen.screens.compactMap { screen in
             guard let id = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? CGDirectDisplayID,
                   let uuid = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }

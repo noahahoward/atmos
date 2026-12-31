@@ -1,5 +1,5 @@
-// Renders stills for visual review, or times drawing with your saved scene a glass clock with seconds, and every widget.
-// usage: atmos-stills <output dir> [faces|scenes|widgets|effects|icon]
+// Renders stills for visual review, or times drawing with your saved scene a glass clock with seconds.
+// usage: atmos-stills <output dir> [faces|scenes|effects|icon]
 //        atmos-stills pace <width> <height> [storm|everything]
 import AtmosCore
 import AtmosRendering
@@ -14,7 +14,6 @@ if path == "pace" {
     let settings = try SettingsStore.standard.load() ?? AtmosSettings()
     var look = settings.look(forDisplay: nil).desktop
     look.clock = LayerSettings(sceneID: "numeral", values: ["material": .text("glass"), "seconds": .bool(true)])
-    look.widgets = SceneCatalog.widgets.enumerated().map { WidgetSettings(layer: LayerSettings(sceneID: $1.id), x: Double($0 % 2), y: Double($0 / 2)) }
     if CommandLine.arguments.contains("storm") { look.effects = ["rain", "lightning", "raindrops"].map { LayerSettings(sceneID: $0) } }
     if CommandLine.arguments.contains("everything") { look.effects = SceneCatalog.effects.map { LayerSettings(sceneID: $0.id) } }
     let surface = try WallpaperSurface(look: Look(look), size: CGSize(width: size[0], height: size[1]), scale: 1)
@@ -31,9 +30,9 @@ let output = URL(filePath: path)
 try FileManager.default.createDirectory(at: output, withIntermediateDirectories: true)
 
 func write(_ name: String, hour: Double, backdrop: [String: OptionValue] = [:], clock: [String: OptionValue] = [:], scale: Int = 1, face: String = "numeral", scene: String = "ridgeline",
-           widgets: [WidgetSettings] = [], effects: [LayerSettings] = [], motion: Double = 40) throws {
+           effects: [LayerSettings] = [], motion: Double = 40) throws {
     let date = Calendar.current.startOfDay(for: Date()).addingTimeInterval(hour * 3600)
-    let composition = Composition(backdrop: LayerSettings(sceneID: scene, values: backdrop), clock: LayerSettings(sceneID: face, values: clock), widgets: widgets, effects: effects)
+    let composition = Composition(backdrop: LayerSettings(sceneID: scene, values: backdrop), clock: LayerSettings(sceneID: face, values: clock), effects: effects)
     let image = try FrameRenderer.image(of: composition, width: 1512 * scale, height: 982 * scale, date: date, motion: motion)
     let url = output.appending(path: "\(name).png")
     guard let destination = CGImageDestinationCreateWithURL(url as CFURL, UTType.png.identifier as CFString, 1, nil) else { throw CocoaError(.fileWriteUnknown) }
@@ -71,23 +70,6 @@ if CommandLine.arguments.dropFirst(2).first == "effects" {
                 try write("effect-\(effect.id)-\(name)\(step == 0 ? "" : "-\(step)")", hour: hour, scene: scene, effects: [LayerSettings(sceneID: effect.id)], motion: 40 + Double(step) * 0.1)
             }
         }
-    }
-    exit(0)
-}
-if CommandLine.arguments.dropFirst(2).first == "widgets" {
-    // Live weather for a sample city.
-    let city = Place(name: "Paris", latitude: 48.85, longitude: 2.35)!
-    _ = WeatherStore.shared.latest(for: city)
-    Thread.sleep(forTimeInterval: 4)
-    let looks: [(String, [String: OptionValue])] = [
-        ("glass", [:]), ("solid", ["material": .text("solid")]), ("dark-text", ["color": .text("#10151C")]),
-    ]
-    for (name, values) in looks {
-        let widgets = SceneCatalog.widgets.enumerated().map { index, widget in
-            WidgetSettings(layer: LayerSettings(sceneID: widget.id, values: values.merging(["scale": .number(1.5), "place": .text(city.text)]) { $1 }), x: Double(index % 2), y: Double(index / 2) / 2)
-        }
-        try write("widgets-\(name)-day", hour: 12.6, scale: 2, widgets: widgets)
-        try write("widgets-\(name)-night", hour: 22.4, clock: ["material": .text("glass")], scale: 2, scene: "silk", widgets: widgets)
     }
     exit(0)
 }

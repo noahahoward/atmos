@@ -51,10 +51,10 @@ Choose the scene **Photo, Video or Web**, then choose or drop a file, or paste a
 - Photos, GIFs, and videos in formats macOS can play, such as MP4 and MOV
 - HTML pages: a single file, or a folder with an `index.html`
 - Wallpaper Engine's **web** and **video** wallpapers (choose the wallpaper's folder). Its "scene" wallpapers can't be used
-- Any web page or YouTube video that allows it. YouTube plays in its own player, so it needs internet and may show ads. A small YouTube icon marks
-  these videos
+- Any web page or YouTube video that allows it. YouTube videos show in YouTube's own player, which nothing can click, pause or
+  skip by accident. Effects and glass don't apply to them, they need internet, and they may show ads
 
-All of them work with the clock, widgets and effects, also on the lock screen, and always without sound. Atmos keeps a copy of your
+All of them work with the clock, and always without sound. Your own files and web pages also work with effects. Atmos keeps a copy of your
 files in `~/Library/Application Support/Atmos/Media`.
 
 ### Add effects
@@ -63,24 +63,11 @@ Under **Effects**, switch on any mix of parallax, fog, rain, lightning, snow, em
 film grain. They work over every scene, behind the clock. If **Reduce Motion** is on in macOS, parallax is off and lightning
 flashes once instead of twice.
 
-### Add widgets
-
-Under **Widgets**, choose **Add Widget**, then drag it into place in the preview. The desktop and lock
-screen can each have their own.
-
-With the **Grid** clock, drop a widget onto one of the small panels to replace it. You can also switch those panels off.
-
-Weather and Forecast get their data from [Open-Meteo](https://open-meteo.com). Atmos goes online only for these, and sends
-only the city you search for and choose. The other widgets work offline.
-
-Calendar needs your permission in macOS. Your events stay on your Mac, and while it is locked the widget shows only "Busy"
-and the time, unless you choose to show names. macOS may ask for permission again after you update Atmos.
-
 ### Save looks and change them by the time of day
 
-Under **Saved Looks**, keep the current scene, clock, widgets and effects under a name. **Change by time of day** then shows them from
+Under **Saved Looks**, keep the current scene, clock and effects under a name. **Change by time of day** then shows them from
 sunrise, sunset or any time, even while Atmos is closed. **Export** makes a file for sharing. It leaves out your photos, videos, pages,
-web addresses other than YouTube videos, weather cities and countdown names and dates.
+web addresses other than YouTube videos, and countdown names and dates.
 
 ### If the menu bar is hard to read
 
@@ -90,8 +77,8 @@ behind the menu bar while windows fill the screen or another app covers it, and 
 
 ## About
 
-This is an early version with 9 animated scenes, your own photos, videos and web pages, 20 [clock faces](docs/clock-faces.md),
-7 widgets and 10 effects.
+This is an early version with 9 animated scenes, your own photos, videos and web pages, 20 [clock faces](docs/clock-faces.md)
+and 10 effects.
 
 ## Build from source
 

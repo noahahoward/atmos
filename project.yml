@@ -13,7 +13,7 @@ settings:
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"
     ENABLE_HARDENED_RUNTIME: YES
-    # Xcode adds a debugging entitlement that would let other programs read what Atmos can, such as the calendar.
+    # Xcode adds a debugging entitlement that would let other programs read what Atmos can.
     CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO
     # Ad hoc code with the hardened runtime cannot load Xcode's separate debug library.
     ENABLE_DEBUG_DYLIB: NO
@@ -31,8 +31,6 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.noahahoward.atmos
         SWIFT_VERSION: "6.0"
         INFOPLIST_KEY_LSApplicationCategoryType: public.app-category.utilities
-        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: Atmos shows your next events in its Calendar widget. They never leave this Mac.
-        CODE_SIGN_ENTITLEMENTS: App/Atmos.entitlements
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - package: AtmosKit
@@ -52,7 +50,6 @@ targets:
         SWIFT_OBJC_BRIDGING_HEADER: WallpaperExtension/Bridging.h
         INFOPLIST_FILE: WallpaperExtension/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: Atmos
-        INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: The Atmos wallpaper shows your next events in its Calendar widget. They never leave this Mac.
         CODE_SIGN_ENTITLEMENTS: WallpaperExtension/Wallpaper.entitlements
     dependencies:
       - package: AtmosKit

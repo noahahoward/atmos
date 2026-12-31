@@ -2,7 +2,7 @@ import AtmosCore
 import Metal
 import MetalPerformanceShaders
 
-/// Glass that bends, blurs and lights the scene behind any shape: digits today, watch hands and widgets later.
+/// Glass that bends, blurs and lights the scene behind any shape, such as digits or watch hands.
 ///
 /// macOS's own Liquid Glass needs a window to sample. The wallpaper has none, so this draws the effect itself.
 final class GlassMaterial {

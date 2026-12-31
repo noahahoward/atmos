@@ -24,17 +24,17 @@ enum DigitalFaces {
 
     private static let gridPanels = ["moonPanel", "dayPanel", "yearPanel"]
     private static let gridGap = 0.045, gridRow = 0.36
-    @Sendable private static func gridSlots(_ box: CGRect) -> [FaceSlot] {
+    private static func gridSlots(_ box: CGRect) -> [(rect: CGRect, option: String)] {
         let gap = box.height * gridGap, width = (box.width - gap * 2) / 3
         return gridPanels.enumerated().map { index, option in
-            FaceSlot(rect: CGRect(x: box.minX + CGFloat(index) * (width + gap), y: box.minY, width: width, height: box.height * gridRow), option: option, corner: box.height * 0.075)
+            (CGRect(x: box.minX + CGFloat(index) * (width + gap), y: box.minY, width: width, height: box.height * gridRow), option)
         }
     }
 
     /// The time with a row of small readouts.
     static let grid = DrawnFace("grid", "Grid", options: [FaceOptions.typeface("rounded"), bold(0.5), FaceOptions.format] + zip(gridPanels, ["Moon panel", "Day left panel", "Year panel"]).map {
         SceneOption($0, $1, .toggle, default: .bool(true))
-    }, extent: CGSize(width: 0.98, height: 0.56), slots: gridSlots) { part, moment, options in
+    }, extent: CGSize(width: 0.98, height: 0.56)) { part, moment, options in
         switch part {
         case .under: ["\(moment.dayOfYear) \(moment.hour):\(moment.minute)", "\(moment.moonStep)"]
         case .shapes: [moment.time(options)]

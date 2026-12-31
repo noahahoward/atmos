@@ -11,12 +11,6 @@ final class YouTubeMark: Sendable {
     private struct State { var image: CGImage?, isLoading = false, nextTry = Date.distantPast }
     private let state = OSAllocatedUnfairLock(uncheckedState: State())
 
-    static func isNeeded(_ composition: Composition) -> Bool {
-        guard composition.backdrop.sceneID == OwnScene.descriptor.id, case .text(let text) = composition.backdrop.values["source"],
-              let media = MediaReference(text), media.kind == .link else { return false }
-        return YouTubeVideo(media.place) != nil
-    }
-
     /// nil until it has arrived.
     func image() -> CGImage? {
         let (image, isDue) = state.withLockUnchecked { state in

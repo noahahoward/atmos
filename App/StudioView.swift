@@ -9,7 +9,6 @@ struct StudioView: View {
 
     var body: some View {
         ScenePreview(look: model.look, quality: model.quality, isLocked: model.editsLockScreen, hour: isScrubbing ? hour : nil, trailingInset: coveredWidth)
-            .overlay { WidgetHandles(model: model, trailingInset: coveredWidth) }
             .overlay(alignment: .bottom) { previewControls.padding(16).padding(.trailing, coveredWidth) }
             .overlay(alignment: .trailing) {
                 if showsInspector {
@@ -91,7 +90,7 @@ struct StudioView: View {
                 Picker("Scene", selection: Binding(get: { backdrop.id }, set: { model.composition.backdrop.sceneID = $0 })) {
                     ForEach(SceneCatalog.backdrops) { Text($0.name).tag($0.id) }
                 }
-                ForEach(backdrop.visibleOptions(model.composition.backdrop.values)) { OptionControl(option: $0, values: $model.composition.backdrop.values, isMediaUsed: model.uses) }
+                ForEach(backdrop.visibleOptions(model.composition.backdrop.values).filter { !model.showsPlayer || ["source", "fit"].contains($0.id) }) { OptionControl(option: $0, values: $model.composition.backdrop.values, isMediaUsed: model.uses) }
             }
             Section("Clock") {
                 Toggle("Show clock", isOn: Binding(
@@ -107,15 +106,16 @@ struct StudioView: View {
                         set: { model.composition.clock?.sceneID = $0 })) {
                         ForEach(SceneCatalog.clocks) { Text($0.name).tag($0.id) }
                     }
-                    ForEach(SceneCatalog.clock(clock.sceneID).visibleOptions(clock.values)) { option in
+                    ForEach(SceneCatalog.clock(clock.sceneID).visibleOptions(clock.values).filter { !model.showsPlayer || !["material", "frost", "depth"].contains($0.id) }) { option in
                         OptionControl(option: option, values: Binding(
                             get: { model.composition.clock?.values ?? [:] },
                             set: { model.composition.clock?.values = $0 }))
                     }
                 }
             }
-            EffectSection(model: model)
-            WidgetSection(model: model)
+            if model.showsPlayer {
+                Section("Effects") { Text("Effects don't apply to YouTube videos, which play in YouTube's own player.").font(.callout).foregroundStyle(.secondary) }
+            } else { EffectSection(model: model) }
             SavedLooksSection(model: model)
             Section("Menu Bar on All Displays") {
                 Picker(selection: $model.menuBarText) {

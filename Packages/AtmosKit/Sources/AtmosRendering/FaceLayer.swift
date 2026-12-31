@@ -11,21 +11,14 @@ enum DrawingTurn {
     static func take(_ draw: () -> Void) { lock.withLockUnchecked(draw) }
 }
 
-/// Shaders shared by every clock and widget.
+/// Shaders shared by every clock.
 struct FacePipelines {
     fileprivate let ink: any MTLRenderPipelineState, glass: any MTLRenderPipelineState
     /// Separate from the frame's own queue, so frames need not wait for work done early.
     fileprivate let earlyCommands: any MTLCommandQueue
 }
 
-/// Where a face goes on the display.
-enum FacePlacement {
-    /// A choice of the face's own `position` option, keeping clear of some pixels at the right edge.
-    case named(trailingInset: Float)
-    case frame(CGRect)
-}
-
-/// Keeps each part of a clock or widget as a texture and draws them over the backdrop.
+/// Keeps each part of a clock as a texture and draws them over the backdrop.
 final class FaceLayer {
     fileprivate struct Key: Hashable { let sceneID: String, content: [String]?, options: ResolvedOptions, reference: Int, width: Int, height: Int }
     /// A layer drawn by Core Graphics. `outside`, only made for glass, marks every pixel beyond the shape's edge.
@@ -66,7 +59,7 @@ final class FaceLayer {
         return FacePipelines(ink: ink, glass: try GlassMaterial.makePipeline(device: device, pixelFormat: pixelFormat), earlyCommands: earlyCommands)
     }
 
-    /// A clock or widget ready to draw at a place on screen.
+    /// A clock ready to draw at a place on screen.
     struct Placed {
         fileprivate let layers: [ClockPart: Layer], look: GlassMaterial.Look, halo: SIMD4<Float>
         fileprivate let frame: SIMD4<Float>
@@ -75,20 +68,17 @@ final class FaceLayer {
     }
 
     /// Updates the layers that changed. Call before any render pass begins.
-    func place(_ face: any ClockFace, _ settings: LayerSettings, at place: FacePlacement, shift: SIMD2<Float> = .zero, date: Date, readings: SystemReadings, size: SIMD2<Float>,
+    func place(_ face: any ClockFace, _ settings: LayerSettings, trailingInset: Float, shift: SIMD2<Float> = .zero, date: Date, size: SIMD2<Float>,
                in buffer: any MTLCommandBuffer) throws -> Placed {
-        let plan = Self.plan(face, settings, date: date, readings: readings, size: size), options = plan.options, reference = plan.reference
+        let plan = Self.plan(face, settings, date: date, size: size), options = plan.options, reference = plan.reference
         for (part, key) in plan.keys where key != layers[part]?.key {
             if let ready = upcoming.withLock({ $0[part] }), ready.key == key { layers[part] = ready } else {
                 layers[part] = try Self.makeLayer(part, key, plan, on: device, in: buffer)
             }
             if key.content != nil { redrawCount += 1 }
         }
-        var frame = switch place {
-        case .named(let inset):
-            Self.frame(of: SIMD2(Float(plan.width), Float(plan.height)), position: options.text("position"), in: SIMD2(max(size.x - inset, 1), size.y), reference: reference)
-        case .frame(let rect): SIMD4(Float(rect.minX).rounded(), Float(rect.minY).rounded(), Float(rect.width), Float(rect.height))
-        }
+        // `trailingInset` is pixels at the right edge to keep clear of.
+        var frame = Self.frame(of: SIMD2(Float(plan.width), Float(plan.height)), position: options.text("position"), in: SIMD2(max(size.x - trailingInset, 1), size.y), reference: reference)
         // Whole pixels keep text sharp, so only a moving view leaves them.
         frame.x += shift.x
         frame.y += shift.y
@@ -97,8 +87,8 @@ final class FaceLayer {
     }
 
     /// Starts drawing whatever will have changed by `date`, away from the frame being shown.
-    func prepare(_ face: any ClockFace, _ settings: LayerSettings, date: Date, readings: SystemReadings, size: SIMD2<Float>) {
-        let plan = Self.plan(face, settings, date: date, readings: readings, size: size)
+    func prepare(_ face: any ClockFace, _ settings: LayerSettings, date: Date, size: SIMD2<Float>) {
+        let plan = Self.plan(face, settings, date: date, size: size)
         for (part, key) in plan.keys where key.content != nil && key != layers[part]?.key && key != requested[part] {
             requested[part] = key
             Self.workshop.async { [device, earlyCommands = pipelines.earlyCommands, upcoming] in
@@ -121,8 +111,8 @@ final class FaceLayer {
         return Layer(key: key, ink: raster.ink, blurred: try soften(raster.ink, reference: plan.reference, on: device, in: buffer), shape: nil)
     }
 
-    private static func plan(_ face: any ClockFace, _ settings: LayerSettings, date: Date, readings: SystemReadings, size: SIMD2<Float>) -> Plan {
-        let options = face.descriptor.resolve(settings.values), moment = Moment(date, readings: readings), reference = min(size.x, size.y)
+    private static func plan(_ face: any ClockFace, _ settings: LayerSettings, date: Date, size: SIMD2<Float>) -> Plan {
+        let options = face.descriptor.resolve(settings.values), moment = Moment(date), reference = min(size.x, size.y)
         let extent = face.size(at: moment, options: options, reference: CGFloat(reference))
         let width = max(Int(extent.width), 1), height = max(Int(extent.height), 1)
         let keys = ClockPart.allCases.map { part in

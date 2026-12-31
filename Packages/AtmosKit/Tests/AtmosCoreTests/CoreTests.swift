@@ -1,6 +1,5 @@
 @testable import AtmosCore
 import Foundation
-import os
 import Testing
 
 private func temporaryStore() -> SettingsStore {
@@ -60,7 +59,6 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         settings.quality = Quality(frameRate: 60, resolution: 0.5)
         settings.menuBarText = .white
         settings.shared.effects = [LayerSettings(sceneID: "rain", values: ["amount": .number(1)])]
-        settings.shared.widgets = [WidgetSettings(layer: LayerSettings(sceneID: "sun"), x: 0.25, y: 1, slot: 2), WidgetSettings(layer: LayerSettings(sceneID: "month"), x: 0, y: 0)]
         try store.save(settings)
         #expect(try store.load() == settings)
     }
@@ -76,7 +74,13 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(settings.sharedLock == nil)
         #expect(settings.quality == Quality())
         #expect(settings.menuBarText == .automatic)
-        #expect(settings.shared.widgets.isEmpty && settings.shared.effects.isEmpty)
+        #expect(settings.shared.effects.isEmpty)
+    }
+    @Test func settingsWithWidgetsStillLoadWithoutThem() throws {
+        let text = #"{"version":1,"displays":{},"shared":{"backdrop":{"sceneID":"orbs","values":{}},"widgets":[{"id":"00000000-0000-4000-8000-000000000001","x":1,"y":0,"slot":2,"layer":{"sceneID":"calendar","values":{"lockNames":true}}}],"effects":[{"sceneID":"rain","values":{}}]}}"#
+        let settings = try JSONDecoder().decode(AtmosSettings.self, from: Data(text.utf8))
+        #expect(settings.shared == Composition(backdrop: LayerSettings(sceneID: "orbs"), clock: nil, effects: [LayerSettings(sceneID: "rain")]))
+        #expect(!String(decoding: try JSONEncoder().encode(settings), as: UTF8.self).contains("calendar"))
     }
     @Test func oldLockScreenOptionBecomesALockLook() throws {
         let hidden = try decode(#""lock":false"#).look(forDisplay: nil)
@@ -147,14 +151,7 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(PresentationMode(systemName: "future") == .unknown)
         #expect(rate { $0.mode = .unknown; $0.isCovered = true } == 1)
     }
-    @Test func privateDetailsNeedAnUnlockedDesktop() {
-        var state = PlaybackState()
-        #expect(state.hidesPrivateDetails)
-        state.mayShowPrivateDetails = true
-        #expect(!state.hidesPrivateDetails)
-        for mode in [PresentationMode.locked, .idle, .unknown] { state.mode = mode; #expect(state.hidesPrivateDetails) }
-        #expect({ var preview = PlaybackState(isPreview: true); preview.mayShowPrivateDetails = true; return preview.hidesPrivateDetails }())
-    }
+
 }
 
 @Suite struct DaylightTests {
@@ -292,55 +289,6 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
     }
 }
 
-@Suite struct WeatherTests {
-    private let paris = Place("Paris|48.85|2.35")!
-
-    @Test func placesRoundTripAndAreChecked() {
-        #expect(Place(paris.text) == paris)
-        #expect(Place(name: "A|B", latitude: 1.23456, longitude: -7)?.text == "AB|1.23|-7.0")
-        for bad in ["", "Paris", "Paris|x|2", "Paris|91|2", "|1|2", "Paris|nan|2"] { #expect(Place(bad) == nil, "\(bad)") }
-        #expect(SceneOption("p", "P", .place, default: .text("")).resolve(.text("Paris")) == .text(""))
-    }
-
-    /// Trimmed from real answers.
-    @Test func readsRealAnswers() throws {
-        let weather = try OpenMeteo.parseWeather(Data(#"{"utc_offset_seconds":3600,"current":{"time":1798627500,"interval":900,"temperature_2m":10.3,"weather_code":61,"is_day":1},"daily":{"time":[1798585200,1798671600],"weather_code":[61,80],"temperature_2m_max":[10.4,8.5],"temperature_2m_min":[8.5,5.3]}}"#.utf8))
-        #expect(weather.temperature == 10.3 && weather.sky == .rain && weather.isDay)
-        #expect(weather.days.map(\.high) == [10.4, 8.5])
-        #expect(weather.upcoming(from: Date(timeIntervalSince1970: 1_798_671_601)).map(\.low) == [5.3])
-        let places = try OpenMeteo.parsePlaces(Data(#"{"results":[{"name":"Paris","latitude":48.85341,"longitude":2.3488,"admin1":"Île-de-France Region","country":"France"}]}"#.utf8))
-        #expect(places.map(\.name) == ["Paris, Île-de-France Region, France"])
-        #expect(try OpenMeteo.parsePlaces(Data("{}".utf8)).isEmpty)
-        #expect(throws: (any Error).self) { try OpenMeteo.parseWeather(Data(#"{"error":true}"#.utf8)) }
-    }
-
-    private struct Offline: Error {}
-    @Test func storeRefreshesRetriesAndExpires() async throws {
-        let calls = OSAllocatedUnfairLock(initialState: 0), isOnline = OSAllocatedUnfairLock(initialState: true)
-        let store = WeatherStore { _ in
-            calls.withLock { $0 += 1 }
-            guard isOnline.withLock({ $0 }) else { throw Offline() }
-            return Weather(temperature: 5, sky: .clear, isDay: true, days: [], secondsFromGMT: 0)
-        }
-        let start = Date(timeIntervalSince1970: 1_800_000_000)
-        func ask(_ minutes: Double) async throws -> Weather? {
-            let answer = store.latest(for: paris, now: start.addingTimeInterval(minutes * 60))
-            try await Task.sleep(for: .milliseconds(60))
-            return answer
-        }
-        #expect(try await ask(0) == nil)
-        #expect(try await ask(1)?.temperature == 5)
-        #expect(calls.withLock { $0 } == 1)
-        isOnline.withLock { $0 = false }
-        #expect(try await ask(31) != nil)  // Fails, and keeps what it has.
-        #expect(try await ask(31.5) != nil)
-        #expect(calls.withLock { $0 } == 2)
-        #expect(try await ask(33) != nil)
-        #expect(calls.withLock { $0 } == 3)
-        #expect(try await ask(181) == nil)  // Too old to show as current.
-    }
-}
-
 @Suite struct MediaTests {
     @Test func readsEveryKindOfYouTubeLink() {
         for link in ["https://www.youtube.com/watch?v=aqz-KE-bpKQ&list=x", "https://youtu.be/aqz-KE-bpKQ?si=abc", "https://m.youtube.com/shorts/aqz-KE-bpKQ",
@@ -460,14 +408,12 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
     }
 
     @Test func sharedFilesHoldNothingPersonal() throws {
-        let widget = WidgetSettings(layer: LayerSettings(sceneID: "weather", values: ["place": .text("Paris|48.85|2.35"), "units": .text("c")]), x: 1, y: 0)
         let clock = LayerSettings(sceneID: "countdown", values: ["title": .text("Sam's surgery"), "target": .text("2031-01-01T00:00:00"), "weight": .number(1)])
-        let own = Composition(backdrop: LayerSettings(sceneID: "own", values: ["source": .text("photo|family.jpg|Family"), "dim": .number(0.5)]), clock: clock, widgets: [widget])
+        let own = Composition(backdrop: LayerSettings(sceneID: "own", values: ["source": .text("photo|family.jpg|Family"), "dim": .number(0.5)]), clock: clock)
         let data = try LookFile(sharing: SavedLook(name: "Mine", look: Look(own, lock: own))).data(), text = String(decoding: data, as: UTF8.self)
-        for secret in ["Paris", "48.85", "Sam", "2031", "family"] { #expect(!text.contains(secret), "\(secret)") }
+        for secret in ["Sam", "2031", "family"] { #expect(!text.contains(secret), "\(secret)") }
         let read = try LookFile.read(data)
         #expect(read.name == "Mine" && read.look.desktop.backdrop.values["dim"] == .number(0.5) && read.look.desktop.clock?.values["weight"] == .number(1))
-        #expect(read.look.desktop.widgets.first?.id != widget.id)
         #expect(LookFile.leavesMediaBehind(Look(own)) && !LookFile.leavesMediaBehind(day.look))
         #expect(throws: (any Error).self) { try LookFile.read(Data("{}".utf8)) }
         #expect(throws: (any Error).self) { try LookFile.read(Data(text.replacing("atmos-look", with: "other").utf8)) }

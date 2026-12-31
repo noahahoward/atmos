@@ -34,7 +34,6 @@ final class SurfaceRegistry {
 
     func start() {
         WallpaperLiveness.standard.answerQuestions(on: queue) { [self] in entries.values.contains { $0.watchedDisplay != nil } }
-        CalendarStore.shared.requestAccessWhenAppHasIt()
         SettingsReader.shared.observe { [self] in queue.async { self.applySettings() } }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil, queue: nil) { [self] _ in
             let isCalm = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
@@ -53,8 +52,7 @@ final class SurfaceRegistry {
                 entry.teardown?.cancel()
                 entry.teardown = nil
                 entry.surface.resize(to: destination.size, scale: destination.scale)
-                let isUnlocked = Self.isScreenUnlocked()
-                entry.surface.setPlayback { $0.isActive = true; $0.mayShowPrivateDetails = isUnlocked }
+                entry.surface.setPlayback { $0.isActive = true }
                 extensionLog("acquire \(id) reused")
                 return reply(.success(entry.context.contextId))
             }
@@ -67,8 +65,6 @@ final class SurfaceRegistry {
                     size: destination.size, scale: destination.scale, displayID: destination.displayID,
                     state: PlaybackState(isPreview: destination.isPreview))
                 Self.applyPower(to: surface)
-                let isUnlocked = Self.isScreenUnlocked()
-                surface.setPlayback { $0.mayShowPrivateDetails = isUnlocked }
                 menuBarText = settings.menuBarText
                 surface.setMenuBarText(menuBarText)
                 surface.setCalm(NSWorkspace.shared.accessibilityDisplayShouldReduceMotion)
@@ -93,7 +89,7 @@ final class SurfaceRegistry {
             let pace = surface.takePace()
             let isUnlocked = Self.isScreenUnlocked()
             entries[id]?.isUnlocked = isUnlocked
-            surface.setPlayback { $0.mode = mode; $0.isActive = isActive; $0.mayShowPrivateDetails = isUnlocked }
+            surface.setPlayback { $0.mode = mode; $0.isActive = isActive }
             let status = surface.status
             extensionLog("update \(id.uuidString.prefix(8)) mode=\(mode) unlocked=\(isUnlocked) active=\(isActive) rate=\(status.frameRate) synced=\(status.isSynced) size=\(status.width)x\(status.height) before: \(pace.summary)")
         }
@@ -152,7 +148,6 @@ final class SurfaceRegistry {
         let isUnlocked = Self.isScreenUnlocked()
         for entry in watched where entry.isUnlocked != isUnlocked {
             entry.isUnlocked = isUnlocked
-            entry.surface.setPlayback { $0.mayShowPrivateDetails = isUnlocked }
             extensionLog("screen unlocked=\(isUnlocked)")
         }
         let windows = WindowCoverage.windowFrames()
@@ -190,7 +185,7 @@ final class SurfaceRegistry {
         extensionLog("settings applied to \(entries.count) surface(s)")
     }
 
-    /// Asked separately from the mode macOS reports, so that private details need both to agree. False when unknown.
+    /// False when unknown.
     private static func isScreenUnlocked() -> Bool {
         guard let session = CGSessionCopyCurrentDictionary() as? [String: Any], session[kCGSessionOnConsoleKey as String] as? Bool == true else { return false }
         return session["CGSSessionScreenIsLocked"] as? Bool != true

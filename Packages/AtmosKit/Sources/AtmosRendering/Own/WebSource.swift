@@ -97,11 +97,12 @@ final class WebSource: FrameSource, @unchecked Sendable {
 }
 
 /// The web view, in a window placed beyond every display.
-@MainActor private final class WebStage: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
+@MainActor final class WebStage: NSObject, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandler {
     private let web: WKWebView, window: NSWindow
     private let reference: MediaReference
     private let page: PageFiles?
     private var retry: DispatchWorkItem?, attempts = 0
+    private var wantsToPlay = true, showsAll = false
 
     init(_ reference: MediaReference, library: MediaLibrary) {
         self.reference = reference
@@ -114,7 +115,7 @@ final class WebSource: FrameSource, @unchecked Sendable {
         if let page { settings.setURLSchemeHandler(page, forURLScheme: PageFiles.scheme) }
         settings.userContentController.addUserScript(WKUserScript(source: Self.helpers, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: bounds, configuration: settings)
-        window = NSWindow(contentRect: CGRect(x: -30_000, y: -30_000, width: bounds.width, height: bounds.height), styleMask: .borderless, backing: .buffered, defer: false)
+        window = DeafWindow(contentRect: CGRect(x: -30_000, y: -30_000, width: bounds.width, height: bounds.height), styleMask: .borderless, backing: .buffered, defer: false)
         super.init()
         settings.userContentController.add(WeakHandler(self), name: "atmos")
         window.contentView = web
@@ -162,6 +163,24 @@ final class WebSource: FrameSource, @unchecked Sendable {
     func pause() { web.setAllMediaPlaybackSuspended(true); window.orderOut(nil) }
     func resume() { window.orderBack(nil); web.setAllMediaPlaybackSuspended(false) }
 
+    // MARK: - YouTube's player
+
+    /// Identifies the window's drawing, for hosting it elsewhere. nil until it has begun.
+    var drawingContext: UInt32? {
+        var layer = web.layer
+        while let above = layer?.superlayer { layer = above }
+        let selector = NSSelectorFromString("context")
+        guard let layer, layer.responds(to: selector), let context = layer.perform(selector)?.takeUnretainedValue() as? NSObject,
+              context.responds(to: NSSelectorFromString("contextId")), let id = context.value(forKey: "contextId") as? UInt32, id != 0 else { return nil }
+        return id
+    }
+
+    func play(_ isPlaying: Bool) { wantsToPlay = isPlaying; tellPlayer() }
+    func showAll(_ showsAll: Bool) { if self.showsAll != showsAll { self.showsAll = showsAll; tellPlayer() } }
+    private func tellPlayer() { web.evaluateJavaScript("window.atmos&&atmos(\(wantsToPlay),\(showsAll))") }
+
+    // MARK: - Pages
+
     func movePointer(_ pointer: SIMD2<Float>) {
         web.evaluateJavaScript("window.__atmosPointer&&__atmosPointer(\((pointer.x + 1) / 2),\((1 - pointer.y) / 2))")
     }
@@ -188,7 +207,7 @@ final class WebSource: FrameSource, @unchecked Sendable {
 
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         attempts = 0
-        if YouTubeVideo(reference.place) == nil { MediaStatus.post(nil, about: reference) }
+        if YouTubeVideo(reference.place) == nil { MediaStatus.post(nil, about: reference) } else { tellPlayer() }
         if let properties = page.flatMap({ WallpaperEngineProject(folder: $0.folder) })?.properties {
             web.evaluateJavaScript("window.wallpaperPropertyListener&&wallpaperPropertyListener.applyUserProperties&&wallpaperPropertyListener.applyUserProperties(\(properties))")
         }
@@ -226,17 +245,21 @@ final class WebSource: FrameSource, @unchecked Sendable {
     window.wallpaperRegisterMediaPlaybackListener=window.wallpaperRegisterMediaTimelineListener=()=>{};
     """
 
-    /// YouTube's own player, large enough to cover the display. `YouTubeMark` adds the icon.
+    /// YouTube's own embedded player and nothing else. It starts again if something other than Atmos pauses it.
     private static func player(_ video: YouTubeVideo) -> String {
         """
         <!DOCTYPE html><meta charset="utf-8"><meta name="referrer" content="strict-origin-when-cross-origin">
         <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:0;
-        width:max(100vw,177.78vh);height:max(100vh,56.25vw)}</style><div id="player"></div>
+        pointer-events:none;width:max(100vw,177.78vh);height:max(100vh,56.25vw)}.all iframe{width:min(100vw,177.78vh);height:min(100vh,56.25vw)}</style><div id="player"></div>
         <script>
-        const say=m=>webkit.messageHandlers.atmos.postMessage(m);
-        function onYouTubeIframeAPIReady(){new YT.Player('player',{host:'https://www.youtube-nocookie.com',videoId:'\(video.id)',
+        const say=m=>webkit.messageHandlers.atmos.postMessage(m);let player,wanted=true;
+        for(const e of ['keydown','keyup','keypress'])addEventListener(e,k=>{k.preventDefault();k.stopImmediatePropagation()},true);
+        const follow=()=>{if(!player||!player.getPlayerState)return;const s=player.getPlayerState();if(wanted&&s===2)player.playVideo();if(!wanted&&(s===1||s===3))player.pauseVideo()};
+        window.atmos=(play,all)=>{wanted=play;document.body.classList.toggle('all',all);follow()};
+        function onYouTubeIframeAPIReady(){player=new YT.Player('player',{host:'https://www.youtube-nocookie.com',videoId:'\(video.id)',
           playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,playsinline:1,rel:0,iv_load_policy:3,loop:1,playlist:'\(video.id)',start:\(video.start)},
-          events:{onReady:e=>{e.target.mute();e.target.playVideo()},onStateChange:e=>{if(e.data===1)say('playing')},onError:e=>say('error '+e.data)}})}
+          events:{onReady:e=>{e.target.mute();e.target.playVideo()},onStateChange:e=>{if(e.data===1)say('playing');setTimeout(follow,300)},onError:e=>say('error '+e.data)}})}
+        setInterval(follow,3000);
         </script><script src="https://www.youtube.com/iframe_api"></script>
         """
     }
@@ -283,4 +306,10 @@ final class PageFiles: NSObject, WKURLSchemeHandler {
         task.didFinish()
     }
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+}
+
+/// A window that never takes the keyboard.
+private final class DeafWindow: NSWindow {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
 }

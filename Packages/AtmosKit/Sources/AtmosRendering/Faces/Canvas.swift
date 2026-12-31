@@ -81,18 +81,6 @@ struct Canvas {
         return min(size, size * width / max(CTLineGetBoundsWithOptions(line, .useGlyphPathBounds).width, 1))
     }
 
-    /// `string`, cut short with an ellipsis if it is wider than `width`.
-    func shortened(_ string: String, size: CGFloat, weight: NSFont.Weight, face: String, width: CGFloat) -> String {
-        func fits(_ text: String) -> Bool {
-            let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: [.font: Typeface.font(face, size, weight)]))
-            return CTLineGetTypographicBounds(line, nil, nil, nil) <= width
-        }
-        var kept = String(string.map { $0.isNewline ? " " : $0 }.prefix(120))
-        guard !fits(kept) else { return kept }
-        while !kept.isEmpty, !fits(kept + "…") { kept.removeLast() }
-        return kept.trimmingCharacters(in: .whitespaces) + "…"
-    }
-
     /// Text that follows the rim and never reads upside down.
     func rimText(_ string: String, turn: Double, distance: Double, size: Double, weight: NSFont.Weight = .medium, face: String = "sans", _ color: CGColor) {
         let t = turn - turn.rounded(.down)
@@ -126,17 +114,6 @@ struct Canvas {
         context.fillPath()
     }
 
-    /// One of Apple's SF Symbols, centered. Several colors fill its parts in order.
-    func symbol(_ name: String, at: CGPoint, height: CGFloat, _ colors: [CGColor]) {
-        let style = NSImage.SymbolConfiguration(pointSize: height, weight: .medium).applying(.init(paletteColors: colors.compactMap(NSColor.init(cgColor:))))
-        guard let image = NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(style), image.size.height > 0 else { return }
-        let size = CGSize(width: image.size.width * height / image.size.height, height: height)
-        NSGraphicsContext.saveGraphicsState()
-        NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
-        image.draw(in: CGRect(x: at.x - size.width / 2, y: at.y - size.height / 2, width: size.width, height: size.height))
-        NSGraphicsContext.restoreGraphicsState()
-    }
-
     func panel(_ rect: CGRect, corner: CGFloat) {
         context.setFillColor(CGColor(srgbRed: 0.03, green: 0.04, blue: 0.06, alpha: 0.42))
         context.addPath(CGPath(roundedRect: rect, cornerWidth: corner, cornerHeight: corner, transform: nil))
@@ -154,10 +131,8 @@ struct DrawnFace: ClockFace {
     let extent: CGSize
     let contentOf: Content
     let drawing: Draw
-    let slotsIn: @Sendable (CGRect) -> [FaceSlot]
 
-    init(_ id: String, _ name: String, hasAccent: Bool = true, options: [SceneOption], extent: CGSize = CGSize(width: 0.66, height: 0.66), slots: @escaping @Sendable (CGRect) -> [FaceSlot] = { _ in [] }, content: @escaping Content, draw: @escaping Draw) {
-        slotsIn = slots
+    init(_ id: String, _ name: String, hasAccent: Bool = true, options: [SceneOption], extent: CGSize = CGSize(width: 0.66, height: 0.66), content: @escaping Content, draw: @escaping Draw) {
         descriptor = SceneDescriptor(id: id, name: name, options: [FaceOptions.color] + (hasAccent ? [FaceOptions.accent] : []) + GlassMaterial.options
                                      + options + FaceOptions.placement)
         self.extent = extent; contentOf = content; drawing = draw
@@ -174,7 +149,6 @@ struct DrawnFace: ClockFace {
     private static func bounds(_ size: CGSize) -> CGRect {
         CGRect(origin: .zero, size: size).insetBy(dx: min(size.width, size.height) * 0.035, dy: min(size.width, size.height) * 0.035)
     }
-    func slots(size: CGSize) -> [FaceSlot] { slotsIn(Self.bounds(size)) }
 
     func draw(_ part: ClockPart, at moment: Moment, options: ResolvedOptions, reference: CGFloat, size: CGSize, in context: CGContext) {
         let bounds = Self.bounds(size)

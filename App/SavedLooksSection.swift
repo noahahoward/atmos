@@ -40,7 +40,7 @@ struct SavedLooksSection: View {
             TextField("Name", text: $name)
             Button("Save") { model.saveLook(named: name) }
             Button("Cancel", role: .cancel) {}
-        } message: { Text("Keeps the scene, clock, widgets and effects, for the desktop and the lock screen.") }
+        } message: { Text("Keeps the scene, clock and effects, for the desktop and the lock screen.") }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: [UTType(filenameExtension: LookFile.fileExtension) ?? .json, .json]) { result in
             if case .success(let url) = result { model.importLook(from: url) }
         }

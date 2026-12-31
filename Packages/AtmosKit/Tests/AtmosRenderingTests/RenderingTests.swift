@@ -181,54 +181,6 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         surface.stop()
     }
 
-    @Test func namesNeverReachTheLockScreenOrSnapshots() async throws {
-        // Two surfaces that differ only in the event's name. Both share the desktop's look with the lock screen.
-        func calendar(_ title: String, isUnlocked: Bool = true) throws -> WallpaperSurface {
-            let surface = try surface()
-            surface.setDateSource { noon }
-            surface.setReadings { _ in
-                SystemReadings(calendar: .events([CalendarEvent(title: title, start: noon.addingTimeInterval(600), end: noon.addingTimeInterval(1800))]))
-            }
-            let widget = WidgetSettings(layer: LayerSettings(sceneID: "calendar", values: ["scale": .number(2)]), x: 0.5, y: 0.5)
-            surface.setLook(Look(Composition(backdrop: Self.still, clock: nil, widgets: [widget])))
-            if isUnlocked { surface.setPlayback { $0.mayShowPrivateDetails = true } }
-            return surface
-        }
-        func bytes(_ frame: CVPixelBuffer?) throws -> Data {
-            let frame = try #require(frame)
-            CVPixelBufferLockBaseAddress(frame, .readOnly)
-            defer { CVPixelBufferUnlockBaseAddress(frame, .readOnly) }
-            return Data(bytes: CVPixelBufferGetBaseAddress(frame)!, count: CVPixelBufferGetBytesPerRow(frame) * CVPixelBufferGetHeight(frame))
-        }
-        let first = try calendar("Oncology"), second = try calendar("Lunch")
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(try bytes(first.currentFrame()) != bytes(second.currentFrame()))
-        #expect(try bytes(first.snapshot()) == bytes(second.snapshot()))
-        // The desktop goes on showing names after a snapshot.
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(try bytes(first.currentFrame()) != bytes(second.currentFrame()))
-        for surface in [first, second] { surface.setPlayback { $0.mode = .locked } }
-        // At once, while the last unlocked frame may still be the newest one.
-        #expect(try bytes(first.snapshot()) == bytes(second.snapshot()))
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(try bytes(first.currentFrame()) == bytes(second.currentFrame()))
-        // Covered by windows, the desktop barely draws, yet locking must still hide names at once.
-        for surface in [first, second] { surface.setPlayback { $0.mode = .desktop; $0.isCovered = true } }
-        try await Task.sleep(for: .milliseconds(100))
-        for surface in [first, second] { surface.setPlayback { $0.isActive = false; $0.mode = .locked } }
-        #expect(try bytes(first.currentFrame()) == bytes(second.currentFrame()))
-        first.stop(); second.stop()
-
-        // New surfaces, and modes this version does not know, hide names.
-        let third = try calendar("Oncology", isUnlocked: false), fourth = try calendar("Lunch", isUnlocked: false)
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(try bytes(third.currentFrame()) == bytes(fourth.currentFrame()))
-        for surface in [third, fourth] { surface.setPlayback { $0.mayShowPrivateDetails = true; $0.mode = .unknown } }
-        try await Task.sleep(for: .milliseconds(100))
-        #expect(try bytes(third.currentFrame()) == bytes(fourth.currentFrame()))
-        third.stop(); fourth.stop()
-    }
-
     @Test func menuBarStripIsShadedOnTheDesktopOnly() async throws {
         /// Average brightness, 0 to 255, of some rows.
         func brightness(_ surface: WallpaperSurface, _ rows: Range<Int>) throws -> Double {
@@ -296,7 +248,7 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         }
         let running = try FrameRenderer(composition: look)
         let now = try draw(running, noon)
-        running.prepareFaces(for: next, width: 480, height: 300)
+        running.prepareClock(for: next, width: 480, height: 300)
         try await Task.sleep(for: .milliseconds(300))
         #expect(try draw(running, noon) == now)
         #expect(try draw(running, next) == draw(FrameRenderer(composition: look), next))
@@ -468,205 +420,6 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
     @Test func tideChangesHourWithoutAJump() throws {
         let before = try frames("tide", ["dim": .bool(false)], hour: 13.9999)[0], after = try frames("tide", ["dim": .bool(false)], hour: 14.0001)[0]
         #expect(largestDifference(before, after) <= 14)
-    }
-}
-
-@Suite struct WidgetTests {
-    static let ids = SceneCatalog.widgets.map(\.id)
-    private static let reading = SystemReadings(battery: .init(percent: 64, minutesLeft: 190), weather: [
-        Place("Paris|48.85|2.35")!: sample(12), Place("Oslo|59.91|10.75")!: sample(-3),
-    ], calendar: .events([
-        CalendarEvent(title: "Dentist", start: noon.addingTimeInterval(-600), end: noon.addingTimeInterval(1800), color: RGB(1, 0, 0)),
-        CalendarEvent(title: "Dinner", start: noon.addingTimeInterval(9 * 3600), end: noon.addingTimeInterval(10 * 3600)),
-        CalendarEvent(title: "Trip", start: Calendar.current.startOfDay(for: noon).addingTimeInterval(86_400), end: noon.addingTimeInterval(86_400), isAllDay: true),
-    ]))
-    private static func sample(_ temperature: Double) -> Weather {
-        let start = Calendar.current.startOfDay(for: noon), skies: [Weather.Sky] = [.rain, .clear, .snow, .thunder, .fog, .partlyCloudy, .cloudy]
-        return Weather(temperature: temperature, sky: .partlyCloudy, isDay: true, days: skies.enumerated().map {
-            .init(start: start.addingTimeInterval(Double($0) * 86_400), sky: $1, high: temperature + Double($0), low: temperature - 5)
-        }, secondsFromGMT: TimeZone.current.secondsFromGMT(for: noon))
-    }
-    /// Weather widgets show nothing to compare until a city is chosen.
-    private func base(_ id: String) -> [String: OptionValue] { ["weather", "forecast"].contains(id) ? ["place": .text("Paris|48.85|2.35")] : [:] }
-    private func renderer(_ widgets: [WidgetSettings], readings: SystemReadings = reading) throws -> FrameRenderer {
-        let still = LayerSettings(sceneID: "ridgeline", values: ["time": .text("day")])
-        let renderer = try FrameRenderer(composition: Composition(backdrop: still, clock: nil, widgets: widgets))
-        renderer.readings = { _ in readings }
-        renderer.isLocked = false
-        return renderer
-    }
-    private func draw(_ renderer: FrameRenderer, date: Date = noon) throws -> Data {
-        let buffer = try FrameRenderer.makeBuffer(from: FrameRenderer.makePool(width: 960, height: 600))
-        try renderer.render(into: buffer, date: date, motion: 0)
-        CVPixelBufferLockBaseAddress(buffer, .readOnly)
-        defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
-        return Data(bytes: CVPixelBufferGetBaseAddress(buffer)!, count: CVPixelBufferGetBytesPerRow(buffer) * 600)
-    }
-    private func widget(_ id: String, _ values: [String: OptionValue] = [:], x: Double = 0.5, y: Double = 0.5) -> WidgetSettings {
-        WidgetSettings(layer: LayerSettings(sceneID: id, values: values), x: x, y: y)
-    }
-
-    @Test func identifiersAreUnique() { #expect(Set(Self.ids).count == Self.ids.count) }
-
-    @Test(arguments: ids) func everyOptionChangesTheWidget(id: String) throws {
-        for option in try #require(SceneCatalog.widget(id)).descriptor.options {
-            var base = base(id)
-            if let condition = option.shownWhen { base[condition.option] = condition.value }
-            let candidates: [OptionValue] = switch option.kind {
-            case .toggle: [.bool(true), .bool(false)]
-            case .range(let range): [.number(range.lowerBound), .number(range.upperBound)]
-            case .choice(let choices): choices.map { .text($0.id) }
-            case .place: [.text("Oslo|59.91|10.75")]
-            default: [.text("#5BB8FF")]
-            }
-            func look(_ values: [String: OptionValue]) throws -> Data {
-                let renderer = try renderer([widget(id, values)])
-                renderer.isLocked = option.id == "lockNames"
-                return try draw(renderer, date: noon.addingTimeInterval(8 * 3600))
-            }
-            let before = try look(base)
-            #expect(try candidates.contains { try look(base.merging([option.id: $0]) { $1 }) != before }, "\(option.id) has no effect on \(id)")
-        }
-    }
-
-    @Test(arguments: ids) func contentCoversEverythingThatIsDrawn(id: String) throws {
-        let settings = [widget(id, base(id))], running = try renderer(settings)
-        for step in [0, 61, 10_800, 39_600, 93_600, 3_456_000] as [TimeInterval] {
-            let date = noon.addingTimeInterval(step)
-            #expect(try draw(running, date: date) == draw(renderer(settings), date: date), "\(id) is stale after \(step) s")
-        }
-    }
-
-    @Test func batteryFollowsItsReading() throws {
-        let states: [SystemReadings.Battery?] = [.init(percent: 64), .init(percent: 15), .init(percent: 15, isPluggedIn: true), .init(percent: 64, isCharging: true, isPluggedIn: true), nil]
-        let looks = try states.map { try draw(renderer([widget("battery")], readings: SystemReadings(battery: $0))) }
-        #expect(Set(looks).count == states.count)
-        #expect(Widgets.batteryStatus(.init(percent: 40, minutesLeft: 125)) == "2 h 5 min left")
-        #expect(Widgets.batteryStatus(.init(percent: 40, isCharging: true, isPluggedIn: true, minutesLeft: 45)) == "Full in 45 min")
-        #expect(Widgets.batteryStatus(.init(percent: 100, isPluggedIn: true)) == "Charged")
-    }
-
-    @Test func lockedCalendarDependsOnlyOnTimes() throws {
-        // Two calendars that differ in every private detail must look identical while locked.
-        func events(_ title: String, _ color: RGB) -> SystemReadings {
-            SystemReadings(calendar: .events([CalendarEvent(title: title, start: noon.addingTimeInterval(600), end: noon.addingTimeInterval(1800), color: color)]))
-        }
-        func look(_ readings: SystemReadings, locked: Bool, _ values: [String: OptionValue] = [:]) throws -> Data {
-            let renderer = try renderer([widget("calendar", values)], readings: readings)
-            renderer.isLocked = locked
-            return try draw(renderer)
-        }
-        let first = events("Oncology", RGB(1, 0, 0)), second = events("Lunch", RGB(0, 0, 1)), shown: [String: OptionValue] = ["lockNames": .bool(true)]
-        #expect(try look(first, locked: true) == look(second, locked: true))
-        #expect(try look(first, locked: false) != look(second, locked: false))
-        #expect(try look(first, locked: true, shown) != look(second, locked: true, shown))
-        // Drawn unlocked first, then locked: nothing private may linger in a cached layer.
-        let running = try renderer([widget("calendar")], readings: first)
-        _ = try draw(running)
-        running.prepareFaces(for: noon.addingTimeInterval(1), width: 960, height: 600)
-        running.isLocked = true
-        #expect(try draw(running) == look(second, locked: true))
-    }
-
-    @Test func savedImagesNeverReadTheCalendar() throws {
-        // Even with names allowed on the lock screen, a still shows an empty calendar.
-        let look = Composition(backdrop: LayerSettings(sceneID: "ridgeline", values: ["time": .text("day")]), clock: nil, widgets: [widget("calendar", ["lockNames": .bool(true)])])
-        let still = try FrameRenderer.image(of: look, width: 960, height: 600, date: noon).dataProvider!.data! as Data
-        #expect(try still == draw(renderer(look.widgets, readings: SystemReadings(calendar: .events([])))))
-    }
-
-    @Test func calendarExplainsWhatIsMissing() throws {
-        let states: [CalendarReading?] = [nil, .notAsked, .denied, .events([])]
-        #expect(Set(try states.map { try draw(renderer([widget("calendar")], readings: SystemReadings(calendar: $0))) }).count == 4)
-    }
-
-    @Test func weatherWaitsForACityAndData() throws {
-        let unset = try draw(renderer([widget("weather")])), known = try draw(renderer([widget("weather", base("weather"))]))
-        let offline = try draw(renderer([widget("weather", base("weather"))], readings: SystemReadings()))
-        #expect(Set([unset, known, offline]).count == 3)
-    }
-
-    @Test func everySkyHasASymbol() {
-        for sky in [Weather.Sky.clear, .partlyCloudy, .cloudy, .fog, .drizzle, .rain, .sleet, .snow, .thunder] {
-            for isDay in [true, false] {
-                let name = WeatherWidgets.symbol(sky, isDay: isDay, ink: RGB(1, 1, 1)).name
-                #expect(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil, "\(name)")
-            }
-        }
-        #expect(WeatherWidgets.degrees(-0.4, "c") == "0°")
-        #expect(WeatherWidgets.degrees(100, "f") == "212°")
-    }
-
-    @Test func removedAndUnknownWidgetsDisappear() throws {
-        let empty = try draw(renderer([])), running = try renderer([widget("sun"), widget("month", x: 0)])
-        #expect(try draw(running) != empty)
-        running.composition.widgets = [widget("from-the-future")]
-        #expect(try draw(running) == empty)
-    }
-
-    @Test(arguments: ids) func everyPlaceKeepsTheWidgetOnScreen(id: String) throws {
-        for size in [CGSize(width: 1000, height: 600), CGSize(width: 300, height: 900), CGSize(width: 60, height: 40)] {
-            for (x, y) in [(0.0, 0.0), (1, 1), (0.3, 0.8)] {
-                let widget = widget(id, ["scale": .number(2)], x: x, y: y), layout = WidgetLayout(.standard, in: size, trailingInset: 20)
-                let frame = try #require(layout.frame(of: widget))
-                #expect(CGRect(x: 0, y: 0, width: size.width - 20, height: size.height).insetBy(dx: -0.01, dy: -0.01).contains(frame))
-                let back = layout.position(at: frame.origin, extent: frame.size)
-                if size.width == 1000 { #expect(abs(back.x - x) < 0.001 && abs(back.y - y) < 0.001) }
-            }
-        }
-    }
-
-    private func grid(_ clock: [String: OptionValue], _ widgets: [WidgetSettings] = []) -> Composition {
-        Composition(backdrop: LayerSettings(sceneID: "ridgeline", values: ["time": .text("day")]), clock: LayerSettings(sceneID: "grid", values: clock), widgets: widgets)
-    }
-
-    @Test func widgetsFillOpenPanelsOnly() throws {
-        let size = CGSize(width: 1600, height: 1000)
-        var battery = widget("battery", x: 0, y: 0)
-        battery.slot = 1
-        let closed = WidgetLayout(grid([:]), in: size), open = WidgetLayout(grid(["dayPanel": .bool(false)]), in: size)
-        #expect(closed.slots.count == 3 && closed.slots.allSatisfy { !$0.isOpen })
-        #expect(closed.frame(of: battery) == closed.freeFrame(of: battery))
-        #expect(open.slots.map(\.isOpen) == [false, true, false])
-        let slot = open.slots[1].frame, frame = try #require(open.frame(of: battery)), margin = min(frame.width, frame.height) * Widget.margin
-        let panel = frame.insetBy(dx: margin, dy: margin)
-        #expect(abs(panel.minX - slot.minX) < 0.01 && abs(panel.maxY - slot.maxY) < 0.01 && abs(panel.width - slot.width) < 0.01)
-        // Follows the clock, and goes back to its own place when the clock has no panels.
-        #expect(WidgetLayout(grid(["dayPanel": .bool(false), "position": .text("bottom")]), in: size).slots[1].frame.minY > slot.minY)
-        #expect(WidgetLayout(.standard, in: size).frame(of: battery) == open.freeFrame(of: battery))
-    }
-
-    @Test func slotsMatchThePanelsThatAreDrawn() throws {
-        // Switching a panel off may only change pixels in and right around its slot.
-        let size = CGSize(width: 960, height: 600), whole = try draw(FrameRenderer(composition: grid([:])))
-        for (index, option) in ["moonPanel", "dayPanel", "yearPanel"].enumerated() {
-            let without = try draw(FrameRenderer(composition: grid([option: .bool(false)]))), row = whole.count / 600
-            let changed = whole.indices.filter { whole[$0] != without[$0] }.map { CGPoint(x: $0 % row / 4, y: $0 / row) }
-            let slot = WidgetLayout(grid([:]), in: size).slots[index].frame
-            let box = CGRect(x: changed.map(\.x).min()!, y: changed.map(\.y).min()!, width: 0, height: 0).union(CGRect(x: changed.map(\.x).max()!, y: changed.map(\.y).max()!, width: 0, height: 0))
-            #expect(slot.insetBy(dx: -30, dy: -30).contains(box) && box.insetBy(dx: -2, dy: -2).contains(slot), "\(option)")
-        }
-    }
-
-    @Test(arguments: ids) func everyWidgetDrawsInsideASlot(id: String) throws {
-        var filled = widget(id, base(id)), other = widget("moon-landing")
-        filled.slot = 0; other.slot = 0
-        let open: [String: OptionValue] = ["moonPanel": .bool(false)]
-        func look(_ widgets: [WidgetSettings]) throws -> Data {
-            let renderer = try FrameRenderer(composition: grid(open, widgets))
-            renderer.readings = { _ in Self.reading }
-            return try draw(renderer)
-        }
-        #expect(try look([filled]) != look([]))
-        #expect(try look([other]) == look([]))
-    }
-
-    @Test func draggingSnapsToNeighbors() {
-        let layout = WidgetLayout(.standard, in: CGSize(width: 1000, height: 1000)), other = CGRect(x: 200, y: 300, width: 150, height: 150), extent = CGSize(width: 150, height: 150)
-        #expect(layout.snapped(CGPoint(x: 205, y: 468), extent: extent, to: [other]) == CGPoint(x: 200, y: 462))
-        #expect(layout.snapped(CGPoint(x: 370, y: 306), extent: extent, to: [other]) == CGPoint(x: 362, y: 300))
-        #expect(layout.snapped(CGPoint(x: 700, y: 700), extent: extent, to: [other]) == CGPoint(x: 700, y: 700))
-        #expect(layout.snapped(CGPoint(x: 430, y: 700), extent: extent, to: []).x == 425)
     }
 }
 
@@ -908,24 +661,48 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         }
     }
 
-    @Test func youTubeIconStaysOnTopAndUnchanged() throws {
+    /// A frame over YouTube's player, as blue, green, red and alpha for a pixel.
+    private func overPlayer(_ link: String = "https://youtu.be/aqz-KE-bpKQ", clock: LayerSettings? = nil, effects: [String] = [], isStill: Bool = false, mark: CGImage? = nil) throws -> (Int, Int) -> [Int] {
+        let item = try #require(MediaReference(link: link))
+        let look = Composition(backdrop: LayerSettings(sceneID: "own", values: ["source": .text(item.text)]), clock: clock, effects: effects.map { LayerSettings(sceneID: $0) })
+        let renderer = try FrameRenderer(composition: look, backdrops: BackdropPool()), pixels = try FrameRenderer.makeBuffer(from: FrameRenderer.makePool(width: 480, height: 300))
+        renderer.scale = 1; renderer.isStill = isStill; renderer.markImage = mark
+        #expect(renderer.showsPlayer == !isStill)
+        try renderer.render(into: pixels, date: noon, motion: 3)
+        CVPixelBufferLockBaseAddress(pixels, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+        let row = CVPixelBufferGetBytesPerRow(pixels), bytes = Array(UnsafeRawBufferPointer(start: CVPixelBufferGetBaseAddress(pixels)!, count: row * 300))
+        return { x, y in (0..<4).map { Int(bytes[y * row + x * 4 + $0]) } }
+    }
+    private func red() -> CGImage {
         let red = CGContext(data: nil, width: 264, height: 184, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         red.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)); red.fill(CGRect(x: 0, y: 0, width: 264, height: 184))
-        // A source that never loads: the marks must not depend on the video.
-        func corner(_ link: String) throws -> [Int] {
-            let item = try #require(MediaReference(link: link))
-            let look = Composition(backdrop: LayerSettings(sceneID: "own", values: ["source": .text(item.text)]), clock: nil, effects: ["raindrops", "vignette", "grain", "fog"].map { LayerSettings(sceneID: $0) })
-            #expect(YouTubeMark.isNeeded(look) == (YouTubeVideo(link) != nil))
-            let renderer = try FrameRenderer(composition: look, backdrops: BackdropPool()), pixels = try FrameRenderer.makeBuffer(from: FrameRenderer.makePool(width: 480, height: 300))
-            renderer.markImage = red.makeImage(); renderer.scale = 1; renderer.isIdle = true
-            try renderer.render(into: pixels, date: noon, motion: 0)
-            CVPixelBufferLockBaseAddress(pixels, .readOnly)
-            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
-            let bytes = UnsafeRawBufferPointer(start: CVPixelBufferGetBaseAddress(pixels)!, count: CVPixelBufferGetBytesPerRow(pixels) * 300), row = CVPixelBufferGetBytesPerRow(pixels)
-            return (0..<3).map { Int(bytes[(300 - 26 - 14) * row + (480 - 26 - 20) * 4 + $0]) }
-        }
-        #expect(try corner("https://youtu.be/aqz-KE-bpKQ") == [0, 0, 255])
-        #expect(try corner("https://example.invalid/") != [0, 0, 255])
+        return red.makeImage()!
+    }
+
+    @Test func nothingButTheClockCoversYouTubesPlayer() throws {
+        let clock = LayerSettings(sceneID: "numeral", values: ["weight": .number(1), "date": .bool(false)]), mark = red()
+        // Clear everywhere, even with every effect on, except for the icon in the corner.
+        let bare = try overPlayer(effects: SceneCatalog.effects.map(\.id), mark: mark)
+        for y in stride(from: 0, to: 300, by: 7) { for x in stride(from: 0, to: 400, by: 7) { #expect(bare(x, y) == [0, 0, 0, 0]) } }
+        #expect(bare(480 - 26 - 20, 300 - 26 - 14) == [0, 0, 255, 255])
+        // The clock is drawn with clean edges, and is solid even when glass is chosen.
+        var glass = clock
+        glass.values["material"] = .text("glass")
+        let solid = try overPlayer(clock: clock, mark: mark), asGlass = try overPlayer(clock: glass, mark: mark)
+        var opaque = 0, clear = 0
+        for y in 0..<300 { for x in 0..<480 {
+            let pixel = solid(x, y)
+            #expect(pixel == asGlass(x, y))
+            #expect(pixel[0] <= pixel[3] && pixel[1] <= pixel[3] && pixel[2] <= pixel[3])  // Premultiplied.
+            if pixel[3] == 255 { opaque += 1 } else if pixel[3] == 0 { clear += 1 }
+        } }
+        #expect(opaque > 1000 && clear > 60_000)
+    }
+
+    @Test func stillsOfYouTubeLooksAreNeverClear() throws {
+        let still = try overPlayer(isStill: true)
+        for (x, y) in [(0, 0), (240, 150), (479, 299)] { #expect(still(x, y)[3] == 255) }
     }
 
     @Test func pagesOnlyReachTheirOwnFolder() throws {

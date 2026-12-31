@@ -45,16 +45,6 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   longer than a 120 Hz frame.
 - **A `Look` holds the desktop's composition and, optionally, the lock screen's.** Both stay loaded and cross-fade when
   macOS reports a mode change. The screen saver uses the lock screen's, since it leads there.
-- **Widgets are drawn by the same `FaceLayer` as clocks**, one per widget, so they get caching, glass and early drawing for
-  free. `WidgetLayout` turns a widget's saved place into a frame for both the renderer and the editor. Places are shares of
-  the free space rather than pixels, so one look fits displays of any shape.
-- **Widgets read this Mac through `SystemReadings`**, which refreshes at most every five seconds.
-- **Weather is fetched by whichever process draws it**, so it stays current with the app closed. `WeatherStore` updates every
-  30 minutes, retries sooner after a failure, and drops weather older than three hours rather than show it as current.
-- **Private details follow the lock, not the look.** The renderer is told when the screen is locked or showing the screen
-  saver, and the Calendar widget then draws "Busy" even if the lock screen shares the desktop's look. Snapshots handed to
-  macOS are always drawn that way, since macOS decides where they appear, and saved stills never read the calendar at all.
-  Names show only when both the mode macOS reports and the login session say the screen is unlocked; anything unknown hides them.
 - **Menu bar text has no setting in macOS**, which judges the live picture behind the bar and ignores windows over it. Atmos
   tints that strip instead (`MenuBarText`), in a deeper shade of the scene's own color and exactly as tall as the menu bar. Only while windows
   fill the display or something hides the strip; on an empty desktop the tint would show and macOS chooses well by itself.
@@ -63,6 +53,10 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   a scene like any other, with effects and glass, also while locked. Measured in the extension at 2740x1772: 60 pictures a second for a
   canvas page, about 40 for YouTube. Pages get no camera, microphone, downloads, pop-ups or saved cookies, and an imported page can
   read only its own folder.
+- **YouTube shows in its own player, never as pictures of it** (`LivePlayer`). The player's window, placed beyond the displays, is hosted as
+  a layer in the wallpaper with `CALayerHost`, and Atmos draws a clear layer above it with the clock and the YouTube icon. The window
+  ignores the mouse and never becomes key, the page swallows keys, the sound is off, and a pause that Atmos did not ask for is undone.
+- **There are no widgets.** macOS has its own. Atmos had some up to version 0.4.0; settings with them still load.
 - **Videos are laid end to end for hours** in a composition, because seeking back to the start shows a gap.
 - **Videos and pages rest** within two seconds of windows covering the desktop.
 - **Effects share one shader** (`EffectLayer`), drawn in up to three stages: the air, water on the glass, and the whole picture. Each `Effect` supplies a piece of it, and one that is off costs a
@@ -75,12 +69,12 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   glass. Falling rain and lightning are drawn first, so they show through the drops. A pre-rendered film was considered: an hour at
   4112x2658 would take tens of gigabytes and could not bend a live scene. The simulation takes about 0.05 ms per frame.
 - **Parallax is part of the scenes, not a sliding picture.** Scenes get `look`, how far the view has moved, and move near things
-  more than far ones. Clocks and widgets stay still in the editor so that their handles match.
+  more than far ones. The clock stays still in the editor.
 - **Lightning stays far below three flashes a second**, the limit for photosensitive epilepsy, and a test checks it.
 - **The schedule is worked out from the clock, never stored as a state**, by both the wallpaper and the editor. While it is on, the
   saved look it shows takes the place of the shared look, so editing changes that saved look.
-- **Shared look files hold nothing personal** (`LookFile`): no media, web addresses other than a bare YouTube video, weather
-  cities, or countdown names and dates.
+- **Shared look files hold nothing personal** (`LookFile`): no media, web addresses other than a bare YouTube video, or countdown
+  names and dates.
 - **Settings only ever gain optional keys**, so files from older versions keep loading.
 
 ## Known limitations

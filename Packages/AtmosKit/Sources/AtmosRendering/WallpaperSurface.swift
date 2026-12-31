@@ -31,8 +31,8 @@ public final class WallpaperSurface: @unchecked Sendable {
     private var preparedSecond = 0.0
     private var menuBarText = MenuBarText.automatic, menuBarStrip = MenuBarStrip.none
     private var lastPixels: CVPixelBuffer?
-    /// Whether `lastPixels` was drawn while private details could show, in either look.
-    private var lastIsPrivate = false
+    /// YouTube's player for each video that a look shows, beneath the picture.
+    private var players: [LivePlayer] = []
     private var frames = 0
     /// Frames are numbered so that one finishing late never replaces a newer one.
     private var started = 0, shown = 0
@@ -70,6 +70,8 @@ public final class WallpaperSurface: @unchecked Sendable {
         queue.async { self.updateDriver() }
     }
 
+    deinit { players.forEach { $0.close() } }
+
     public func setLook(_ look: Look) {
         queue.async { [self] in
             guard look != Look(desktop.composition, lock: lock?.composition) else { return }
@@ -82,13 +84,9 @@ public final class WallpaperSurface: @unchecked Sendable {
             backdrops.keepOnly([look.desktop, look.lock].compactMap { $0 })
             applyInset()
             preparedSecond = 0
+            updateDriver()
             redrawIfStopped()
         }
-    }
-
-    /// For tests: what widgets are told about this Mac.
-    func setReadings(_ readings: @escaping @Sendable (SystemReadings.Needs) -> SystemReadings) {
-        queue.async { [self] in for renderer in [desktop, lock] { renderer?.readings = readings } }
     }
 
     public func setQuality(_ quality: Quality) {
@@ -144,7 +142,7 @@ public final class WallpaperSurface: @unchecked Sendable {
             let before = state
             change(&state)
             updateDriver()
-            guard state.showsLockLook != before.showsLockLook || state.hidesPrivateDetails != before.hidesPrivateDetails, isBarelyDrawing else { return }
+            guard state.showsLockLook != before.showsLockLook, isBarelyDrawing else { return }
             // Too slow to fade, so switch at once. Otherwise the wrong look would linger.
             lockAmount = state.showsLockLook ? 1 : 0
             do { try draw(elapsed: 0) } catch { report(error) }
@@ -210,13 +208,13 @@ public final class WallpaperSurface: @unchecked Sendable {
     /// The most recent frame. The pool never reuses it while the caller holds it.
     public func currentFrame() -> CVPixelBuffer? { queue.sync { lastPixels } }
 
-    /// A frame macOS may keep and show anywhere, even while locked, so it never holds private details.
+    /// A picture macOS may keep and show in place of the wallpaper. Never clear, even over YouTube's player.
     public func snapshot() -> CVPixelBuffer? {
         queue.sync {
-            guard lastIsPrivate else { return lastPixels }
-            let main = lockAmount > 0 ? lock ?? desktop : desktop, wasLocked = main.isLocked
-            main.isLocked = true
-            defer { main.isLocked = wasLocked }
+            let main = lockAmount > 0 ? lock ?? desktop : desktop
+            guard main.showsPlayer else { return lastPixels }
+            main.isStill = true
+            defer { main.isStill = false }
             do {
                 let pixels = try FrameRenderer.makeBuffer(from: pool)
                 try main.render(into: pixels, date: dateSource(), motion: motion)
@@ -268,9 +266,26 @@ public final class WallpaperSurface: @unchecked Sendable {
 
     private var isBarelyDrawing: Bool { state.isDisplayAsleep || state.frameRate <= 1 }
 
+    private var current: FrameRenderer { state.showsLockLook ? lock ?? desktop : desktop }
+
+    private func updatePlayers() {
+        // Previews in System Settings are too small and short-lived for a player.
+        let looks = state.isPreview ? [] : [desktop, lock].compactMap { $0.flatMap { LivePlayer.source(of: $0.composition) } }
+        for player in players where !looks.contains(where: { $0.video == player.video }) { player.close() }
+        players.removeAll { player in !looks.contains { $0.video == player.video } }
+        for look in looks where !players.contains(where: { $0.video == look.video }) { players.append(LivePlayer(look.video, look.reference, in: root)) }
+        let shown = LivePlayer.source(of: current.composition)?.video, showsAll = current.composition.backdrop.values["fit"] == .text("fit")
+        for player in players {
+            player.update(size: size, isShowing: player.video == shown, isPlaying: player.video == shown && !state.isDisplayAsleep && state.frameRate > 1, showsAll: showsAll)
+        }
+        video.isOpaque = players.isEmpty
+    }
+
     private func updateDriver() {
-        // While the display sleeps, a slow poll notices it waking even if no notification arrives.
-        let rate = state.isDisplayAsleep ? 1 : state.frameRate
+        updatePlayers()
+        // While the display sleeps, a slow poll notices it waking even if no notification arrives. Over YouTube's player only the
+        // clock is left to draw.
+        let rate = state.isDisplayAsleep ? 1 : current.showsPlayer ? min(state.frameRate, 10) : state.frameRate
         guard rate != driver?.rate else { return }
         lastTick = nil
         driver?.run(at: rate, displayRate: state.displayRate)
@@ -302,6 +317,8 @@ public final class WallpaperSurface: @unchecked Sendable {
         motion += min(elapsed, 0.25)  // After a pause, continue rather than jump.
         let step = Float(min(elapsed / Self.fadeSeconds, 1))
         lockAmount = state.showsLockLook ? min(lockAmount + step, 1) : max(lockAmount - step, 0)
+        // YouTube's player is a layer of its own, which a picture cannot fade into.
+        if !players.isEmpty { lockAmount = state.showsLockLook ? 1 : 0 }
 
         // Eases toward the pointer, so the view glides.
         if let pointerSource, desktop.followsPointer || lock?.followsPointer == true {
@@ -311,12 +328,9 @@ public final class WallpaperSurface: @unchecked Sendable {
             renderer?.isCalm = isCalm; renderer?.movesFaces = movesFaces; renderer?.pointer = pointer
             renderer?.isIdle = state.frameRate <= 1; renderer?.scale = Float(scale * resolution)
         }
-        // Both looks, since both show while one fades into the other.
-        for renderer in [desktop, lock] { renderer?.isLocked = state.hidesPrivateDetails }
         // There is no menu bar on the lock screen, so its look needs no shade.
         let shade = menuBarShade
         desktop.menuBarShade = lock == nil ? shade.map { var fading = $0; fading.amount *= 1 - lockAmount; return fading } : shade
-        let isPrivate = !state.hidesPrivateDetails && [desktop, lock].contains { $0?.showsPrivateDetails == true }
         let date = dateSource(), pixels = try FrameRenderer.makeBuffer(from: pool)
         let main = lockAmount > 0 ? lock ?? desktop : desktop
         var overlay: (pixels: CVPixelBuffer, opacity: Float)?
@@ -329,7 +343,7 @@ public final class WallpaperSurface: @unchecked Sendable {
         let number = started, begun = DispatchTime.now().uptimeNanoseconds
         if waiting {
             try main.render(into: pixels, date: date, motion: motion, overlay: overlay)
-            try show(pixels, number: number, begun: begun, isPrivate: isPrivate)
+            try show(pixels, number: number, begun: begun)
         } else {
             nonisolated(unsafe) let finished = pixels
             try main.render(into: pixels, date: date, motion: motion, overlay: overlay) { [weak self, queue] error in
@@ -338,7 +352,7 @@ public final class WallpaperSurface: @unchecked Sendable {
                     self.inFlight -= 1
                     do {
                         if let error { throw error }
-                        try self.show(finished, number: number, begun: begun, isPrivate: isPrivate)
+                        try self.show(finished, number: number, begun: begun)
                     } catch { self.report(error) }
                 }
             }
@@ -348,11 +362,11 @@ public final class WallpaperSurface: @unchecked Sendable {
         let second = date.timeIntervalSince1970.rounded(.down)
         if second != preparedSecond {
             preparedSecond = second
-            main.prepareFaces(for: Date(timeIntervalSince1970: second + 1), width: pixelSize.width, height: pixelSize.height)
+            main.prepareClock(for: Date(timeIntervalSince1970: second + 1), width: pixelSize.width, height: pixelSize.height)
         }
     }
 
-    private func show(_ pixels: CVPixelBuffer, number: Int, begun: UInt64, isPrivate: Bool) throws {
+    private func show(_ pixels: CVPixelBuffer, number: Int, begun: UInt64) throws {
         guard number > shown else { return }
         let sample = try Self.sample(pixels)
         let output = video.sampleBufferRenderer
@@ -361,7 +375,6 @@ public final class WallpaperSurface: @unchecked Sendable {
         CATransaction.flush()
         shown = number
         lastPixels = pixels
-        lastIsPrivate = isPrivate
         frames += 1
         lastError = nil
 

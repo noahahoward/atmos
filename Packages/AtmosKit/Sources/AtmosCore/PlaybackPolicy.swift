@@ -2,7 +2,7 @@ import Foundation
 
 public enum PresentationMode: Sendable, Hashable {
     case desktop, locked, idle, unknown
-    /// Maps the case names macOS sends. Unknown names look like the desktop but never show private details.
+    /// Maps the case names macOS sends. Unknown names look like the desktop.
     public init(systemName: String) {
         switch systemName {
         case "locked": self = .locked
@@ -30,11 +30,7 @@ public struct PlaybackState: Sendable, Hashable {
 
     public init(isPreview: Bool = false) { self.isPreview = isPreview }
 
-    /// Set only once the screen is known to be unlocked.
-    public var mayShowPrivateDetails = false
-
     public var showsLockLook: Bool { mode == .locked || mode == .idle }
-    public var hidesPrivateDetails: Bool { !mayShowPrivateDetails || isPreview || mode != .desktop }
 
     /// Frames per second; 0 means hold the last frame.
     public var frameRate: Int {
