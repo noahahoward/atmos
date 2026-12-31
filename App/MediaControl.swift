@@ -38,6 +38,9 @@ struct MediaControl: View {
             if let message { Label(message, systemImage: "exclamationmark.triangle").font(.callout) }
             if isTargeted { Text("Drop to use it as your wallpaper.").font(.callout) }
             Text("Photos, videos, GIFs, HTML pages and Wallpaper Engine's web or video wallpapers. Sound is always off.").font(.caption).foregroundStyle(.secondary)
+            if let current = MediaReference(text), YouTubeVideo(current.place) != nil, let url = URL(string: current.place) {
+                Link("Watch on YouTube", destination: url)
+            }
             if MediaReference(text)?.kind == .link {
                 Text("This page loads from the internet, and its site can see that your Mac is showing it.").font(.caption).foregroundStyle(.secondary)
             }

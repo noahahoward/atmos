@@ -107,53 +107,12 @@ enum Effects {
         return c + mix(tint, float3(1), 0.15) * glow;
         """) { SIMD4(Float($0.number("amount")), 0, 0, 0) }
 
-    /// Water on a window: still beads, and drops that run down and wipe the mist away.
-    static let raindrops = Effect("raindrops", "Raindrops on Glass", options: [amount(0.5), SceneOption("mist", "Misted glass", .range(0...1), default: .number(0.4))], bend: """
-        float2 shift = 0;
-        float clear = 0;
-        // Beads that swell, sit and dry.
-        for (int i = 0; i < 2; i++) {
-            float2 g = p * (i == 0 ? 26.0 : 13.0) + i * 31;
-            int2 cell = int2(floor(g)) + int2(i * 41, 0);
-            float age = air.t / 16 + hash(cell) * 16, life = fract(age);
-            int2 one = cell + int2(0, int(floor(age)) * 5);
-            if (hash(one + int2(9, 4)) > mix(0.20, 0.90, a.x)) continue;
-            float2 from = fract(g) - (0.5 + (hash2(one) - 0.5) * 0.5);
-            float size = (0.08 + 0.15 * hash(one + int2(2, 2))) * smoothstep(0.0, 0.08, life) * (1 - smoothstep(0.6, 1.0, life));
-            float2 on = from / max(size, 0.01);
-            float inside = 1 - smoothstep(0.85, 1.0, length(on));
-            shift -= on * inside * (i == 0 ? 0.030 : 0.052);
-            clear = max(clear, inside);
-            // A bright spot at the upper left, and a dark rim below it.
-            lens.light += inside * ((1 - smoothstep(0.10, 0.34, length(on - float2(-0.36, 0.42)))) * 0.75 - smoothstep(0.55, 1.0, length(on)) * 0.30);
-        }
-        // Drops that run, holding and slipping on the way.
-        for (int i = 0; i < 2; i++) {
-            float columns = i == 0 ? 9 : 5, rows = i == 0 ? 1.5 : 1;
-            float2 g = float2(p.x * columns + i * 0.37, p.y * rows);
-            int column = int(floor(g.x));
-            float run = air.t * (2 + floor(hash(int2(column, i * 3)) * 4)) / 16 + hash(int2(column, 40 + i)) * 8;
-            float y = g.y + run;
-            int2 cell = int2(column, int(floor(y)) + i * 90);
-            if (hash(cell + int2(6, 6)) > mix(0.15, 0.85, a.x)) continue;
-            float slip = 0.10 * sin(run * 2 * M_PI_F + hash(cell) * 6);
-            float wobble = 0.5 + (hash(cell) - 0.5) * 0.5 + 0.05 * sin(p.y * 34 + hash(cell) * 9) + 0.03 * sin(p.y * 71);
-            float2 from = float2((fract(g.x) - wobble) / columns, (fract(y) - 0.3 - slip) / rows);
-            float size = (i == 0 ? 0.011 : 0.017) * (0.8 + 0.5 * hash(cell + int2(1, 8)));
-            float2 on = from * float2(1, from.y > 0 ? 0.62 : 1.0) / size;
-            float inside = 1 - smoothstep(0.85, 1.0, length(on));
-            shift -= on * inside * 0.055;
-            lens.light += inside * ((1 - smoothstep(0.10, 0.32, length(on - float2(-0.34, 0.40)))) * 0.8 - smoothstep(0.55, 1.0, length(on)) * 0.32);
-            // The wiped trail above it.
-            float trail = from.y > 0 ? (1 - smoothstep(size * 0.45, size * 0.75, abs(from.x))) * (1 - smoothstep(0.10, 0.42, from.y)) : 0;
-            clear = max(clear, max(inside, trail));
-        }
-        lens.blur = max(lens.blur, a.y * 0.95 * (1 - clear));
-        lens.light += 0.10 * a.y * (1 - clear);
-        return p + shift;
-        """) { SIMD4(Float($0.number("amount")), Float($0.number("mist")), 0, 0) }
+    /// Simulated by `WaterSimulation` and drawn by `WaterLayer`.
+    static let raindrops = Effect("raindrops", "Raindrops on Glass", stage: .glass, options: [
+        amount(0.5), SceneOption("size", "Drop size", .range(0...1), default: .number(0.5)), SceneOption("mist", "Misted glass", .range(0...1), default: .number(0.25)),
+    ])
 
-    static let color = Effect("color", "Color", options: [
+    static let color = Effect("color", "Color", stage: .picture, options: [
         SceneOption("brightness", "Brightness", .range(-1...1), default: .number(0)), SceneOption("contrast", "Contrast", .range(-1...1), default: .number(0.15)),
         SceneOption("saturation", "Saturation", .range(-1...1), default: .number(0.15)), SceneOption("warmth", "Warmth", .range(-1...1), default: .number(0)),
     ], color: """
@@ -163,12 +122,12 @@ enum Effects {
         return max(c, 0.0) * (1 + a.w * float3(0.22, 0.03, -0.24));
         """) { SIMD4(Float($0.number("brightness")), Float($0.number("contrast")), Float($0.number("saturation")), Float($0.number("warmth"))) }
 
-    static let vignette = Effect("vignette", "Vignette", options: [amount(0.5)], color: """
+    static let vignette = Effect("vignette", "Vignette", stage: .picture, options: [amount(0.5)], color: """
         float2 d = (p / float2(air.size.x / air.size.y, 1) - 0.5) * float2(1.1, 1);
         return c * (1 - a.x * 0.85 * smoothstep(0.28, 0.80, length(d)));
         """) { SIMD4(Float($0.number("amount")), 0, 0, 0) }
 
-    static let grain = Effect("grain", "Film Grain", options: [amount(0.35)], color: """
+    static let grain = Effect("grain", "Film Grain", stage: .picture, options: [amount(0.35)], color: """
         // Grains two thousandths of the height, changing 24 times a second.
         int2 at = int2(floor(p * 720));
         float speck = hash(at * int2(1, 3) + int2(int(air.frame) * 17, int(air.frame) * 29) + (at >> 8) * 7) - 0.5;

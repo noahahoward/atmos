@@ -226,7 +226,7 @@ final class WebSource: FrameSource, @unchecked Sendable {
     window.wallpaperRegisterMediaPlaybackListener=window.wallpaperRegisterMediaTimelineListener=()=>{};
     """
 
-    /// YouTube's own player, large enough to cover the display.
+    /// YouTube's own player, large enough to cover the display. `YouTubeMark` adds the icon.
     private static func player(_ video: YouTubeVideo) -> String {
         """
         <!DOCTYPE html><meta charset="utf-8"><meta name="referrer" content="strict-origin-when-cross-origin">

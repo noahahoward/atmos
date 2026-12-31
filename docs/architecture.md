@@ -65,9 +65,14 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   read only its own folder.
 - **Videos are laid end to end for hours** in a composition, because seeking back to the start shows a gap.
 - **Videos and pages rest** within two seconds of windows covering the desktop.
-- **All effects share one shader and one pass** (`EffectLayer`). Each `Effect` supplies a piece of it, and one that is off costs a
+- **Effects share one shader** (`EffectLayer`), drawn in up to three stages: the air, water on the glass, and the whole picture. Each `Effect` supplies a piece of it, and one that is off costs a
   comparison, so nothing compiles while choosing. The scene is first drawn into a texture that effects can bend and blur.
   At 4112x2658 on an M5 Max an effect adds about 0.2 to 1.4 ms; all of them with a glass clock take 7.2 ms per frame.
+- **Raindrops on glass are simulated, not drawn from a pattern** (`WaterSimulation`). Drops cling until their weight beats the grip of
+  the glass, which varies from place to place, and they merge, follow wet paths and leave beads. `WaterLayer` adds up a smooth hill for
+  every drop, so touching drops flow together, and bends light at the surface by Snell's law, into the water and out through the
+  glass. Falling rain and lightning are drawn first, so they show through the drops. A pre-rendered film was considered: an hour at
+  4112x2658 would take tens of gigabytes and could not bend a live scene. The simulation takes about 0.05 ms per frame.
 - **Parallax is part of the scenes, not a sliding picture.** Scenes get `look`, how far the view has moved, and move near things
   more than far ones. Clocks and widgets stay still in the editor so that their handles match.
 - **Lightning stays far below three flashes a second**, the limit for photosensitive epilepsy, and a test checks it.

@@ -51,7 +51,8 @@ Choose the scene **Photo, Video or Web**, then choose or drop a file, or paste a
 - Photos, GIFs, and videos in formats macOS can play, such as MP4 and MOV
 - HTML pages: a single file, or a folder with an `index.html`
 - Wallpaper Engine's **web** and **video** wallpapers (choose the wallpaper's folder). Its "scene" wallpapers can't be used
-- Any web page or YouTube video that allows it. YouTube plays in its own player, so it needs internet and may show ads
+- Any web page or YouTube video that allows it. YouTube plays in its own player, so it needs internet and may show ads. A small YouTube icon marks
+  these videos
 
 All of them work with the clock, widgets and effects, also on the lock screen, and always without sound. Atmos keeps a copy of your
 files in `~/Library/Application Support/Atmos/Media`.

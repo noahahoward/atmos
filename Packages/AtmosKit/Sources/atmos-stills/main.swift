@@ -1,6 +1,6 @@
 // Renders stills for visual review, or times drawing with your saved scene a glass clock with seconds, and every widget.
 // usage: atmos-stills <output dir> [faces|scenes|widgets|effects|icon]
-//        atmos-stills pace <width> <height> [everything]
+//        atmos-stills pace <width> <height> [storm|everything]
 import AtmosCore
 import AtmosRendering
 import Foundation
@@ -15,6 +15,7 @@ if path == "pace" {
     var look = settings.look(forDisplay: nil).desktop
     look.clock = LayerSettings(sceneID: "numeral", values: ["material": .text("glass"), "seconds": .bool(true)])
     look.widgets = SceneCatalog.widgets.enumerated().map { WidgetSettings(layer: LayerSettings(sceneID: $1.id), x: Double($0 % 2), y: Double($0 / 2)) }
+    if CommandLine.arguments.contains("storm") { look.effects = ["rain", "lightning", "raindrops"].map { LayerSettings(sceneID: $0) } }
     if CommandLine.arguments.contains("everything") { look.effects = SceneCatalog.effects.map { LayerSettings(sceneID: $0.id) } }
     let surface = try WallpaperSurface(look: Look(look), size: CGSize(width: size[0], height: size[1]), scale: 1)
     Thread.sleep(forTimeInterval: 1)

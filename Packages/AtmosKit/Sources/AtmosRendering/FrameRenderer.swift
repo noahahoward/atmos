@@ -6,7 +6,17 @@ import Metal
 /// Scenes in use, kept so that switching between two looks neither recompiles a shader nor restarts its motion.
 public final class BackdropPool {
     private var scenes: [String: any BackdropScene] = [:]
+    private var sharedEffects: EffectLayer?
     public init() {}
+
+    /// Shared too, so that the same drops are on the glass before and after locking.
+    func effects(device: any MTLDevice, pixelFormat: MTLPixelFormat) throws -> EffectLayer {
+        if let sharedEffects { return sharedEffects }
+        let made = try EffectLayer(device: device, pixelFormat: pixelFormat)
+        sharedEffects = made
+        return made
+    }
+
     private static func key(_ type: any BackdropScene.Type, _ options: ResolvedOptions) -> String { type.descriptor.id + "|" + type.instance(options) }
 
     /// Lets go of videos and pages that no look shows any more.
@@ -35,7 +45,9 @@ public final class FrameRenderer {
     private let pipelines: FacePipelines
     private let clock: FaceLayer
     private var widgets: [UUID: FaceLayer] = [:]
-    private var effects: EffectLayer?
+    private var mark: MarkLayer?
+    /// For tests, which stay off the internet.
+    var markImage: CGImage?
     private let backdrops: BackdropPool
     private let overlayPipeline: any MTLRenderPipelineState
     private let shadePipeline: any MTLRenderPipelineState
@@ -143,14 +155,13 @@ public final class FrameRenderer {
                                    pointer: pointer, isCalm: isCalm, isIdle: isIdle, isStill: isStill, scale: scale)
         // Things in front move against the view. Pixels count down the screen, and `look` counts up.
         var faces = try placeFaces(date: date, size: size, shift: SIMD2(-parallax.faces.x, parallax.faces.y) * size.y, in: buffer)
-        if !active.isEmpty, effects == nil { effects = try EffectLayer(device: device, pixelFormat: Self.pixelFormat) }
+        let effects = active.isEmpty ? nil : try backdrops.effects(device: device, pixelFormat: Self.pixelFormat)
         var encoder = try Self.beginPass(on: active.isEmpty ? target : effects!.sceneTexture(like: target), keeping: false, in: buffer)
         backdrop.encode(into: encoder, context: context, options: backdropOptions)
         if let effects, !active.isEmpty {
             encoder.endEncoding()
-            effects.finishScene(active, in: buffer)
-            encoder = try Self.beginPass(on: target, keeping: false, in: buffer)
-            effects.draw(active, context: context, into: encoder)
+            try effects.draw(active, context: context, target: target, in: buffer)
+            encoder = try Self.beginPass(on: target, keeping: true, in: buffer)
         }
         for face in faces { face.layer.drawUnder(face.placed, into: encoder) }
         if faces.contains(where: \.placed.isGlass) {
@@ -160,6 +171,11 @@ public final class FrameRenderer {
             encoder = try Self.beginPass(on: target, keeping: true, in: buffer)
         }
         for face in faces { face.layer.draw(face.placed, into: encoder) }
+        // Over everything, because it must be shown as it is.
+        if !isStill, YouTubeMark.isNeeded(composition), let image = markImage ?? YouTubeMark.shared.image() {
+            if mark == nil { mark = try MarkLayer(device: device, pixelFormat: Self.pixelFormat) }
+            mark?.draw(image, size: size, scale: scale, trailingInset: clockTrailingInset, in: buffer, into: encoder)
+        }
         if var shade = menuBarShade {
             encoder.setRenderPipelineState(shadePipeline)
             encoder.setFragmentBytes(&shade, length: MemoryLayout<MenuBarShade>.stride, index: 0)

@@ -6,6 +6,7 @@ import CoreGraphics
 import CoreVideo
 import Foundation
 import Metal
+import simd
 import Testing
 
 private let noon = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: 1_780_000_000)).addingTimeInterval(12 * 3600 + 34 * 60)
@@ -695,7 +696,27 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         }
     }
 
-    @Test(arguments: ["fog", "rain", "snow", "embers", "raindrops", "grain"]) func weatherMoves(id: String) throws {
+    @Test func raindropsRunAndKeepTheirPlaceBetweenLooks() throws {
+        let renderer = try FrameRenderer(composition: look([LayerSettings(sceneID: "raindrops")])), pool = try FrameRenderer.makePool(width: 480, height: 300)
+        func frame(_ motion: Double, _ renderer: FrameRenderer) throws -> [UInt8] {
+            let buffer = try FrameRenderer.makeBuffer(from: pool)
+            try renderer.render(into: buffer, date: noon, motion: motion)
+            CVPixelBufferLockBaseAddress(buffer, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(buffer, .readOnly) }
+            return Array(UnsafeRawBufferPointer(start: CVPixelBufferGetBaseAddress(buffer)!, count: CVPixelBufferGetBytesPerRow(buffer) * 300))
+        }
+        let first = try frame(0, renderer)
+        #expect(try frame(0, renderer) == first)  // Time stands still, and so does the water.
+        for step in 1...20 { _ = try frame(Double(step) / 30, renderer) }
+        #expect(differs(first, try frame(21.0 / 30, renderer)))
+        // Two looks share one pane.
+        let backdrops = BackdropPool(), desktop = try FrameRenderer(composition: look([LayerSettings(sceneID: "raindrops")]), backdrops: backdrops)
+        let lock = try FrameRenderer(composition: look([LayerSettings(sceneID: "raindrops")]), backdrops: backdrops)
+        for step in 0...20 { _ = try frame(Double(step) / 30, desktop) }
+        #expect(try frame(20.0 / 30, desktop) == frame(20.0 / 30, lock))
+    }
+
+    @Test(arguments: ["fog", "rain", "snow", "embers", "grain"]) func weatherMoves(id: String) throws {
         #expect(differs(try draw(look([LayerSettings(sceneID: id)]), at: 3), try draw(look([LayerSettings(sceneID: id)]), at: 3.5)))
     }
 
@@ -875,6 +896,26 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         }
     }
 
+    @Test func youTubeIconStaysOnTopAndUnchanged() throws {
+        let red = CGContext(data: nil, width: 264, height: 184, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        red.setFillColor(CGColor(srgbRed: 1, green: 0, blue: 0, alpha: 1)); red.fill(CGRect(x: 0, y: 0, width: 264, height: 184))
+        // A source that never loads: the marks must not depend on the video.
+        func corner(_ link: String) throws -> [Int] {
+            let item = try #require(MediaReference(link: link))
+            let look = Composition(backdrop: LayerSettings(sceneID: "own", values: ["source": .text(item.text)]), clock: nil, effects: ["raindrops", "vignette", "grain", "fog"].map { LayerSettings(sceneID: $0) })
+            #expect(YouTubeMark.isNeeded(look) == (YouTubeVideo(link) != nil))
+            let renderer = try FrameRenderer(composition: look, backdrops: BackdropPool()), pixels = try FrameRenderer.makeBuffer(from: FrameRenderer.makePool(width: 480, height: 300))
+            renderer.markImage = red.makeImage(); renderer.scale = 1; renderer.isIdle = true
+            try renderer.render(into: pixels, date: noon, motion: 0)
+            CVPixelBufferLockBaseAddress(pixels, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+            let bytes = UnsafeRawBufferPointer(start: CVPixelBufferGetBaseAddress(pixels)!, count: CVPixelBufferGetBytesPerRow(pixels) * 300), row = CVPixelBufferGetBytesPerRow(pixels)
+            return (0..<3).map { Int(bytes[(300 - 26 - 14) * row + (480 - 26 - 20) * 4 + $0]) }
+        }
+        #expect(try corner("https://youtu.be/aqz-KE-bpKQ") == [0, 0, 255])
+        #expect(try corner("https://example.invalid/") != [0, 0, 255])
+    }
+
     @Test func pagesOnlyReachTheirOwnFolder() throws {
         defer { finish() }
         let page = folder.folder.appending(path: "page"), secret = folder.folder.appending(path: "secret.txt")
@@ -884,5 +925,48 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         let files = PageFiles(folder: page)
         #expect(files.file(for: files.address(of: "index.html")) != nil)
         for path in ["../secret.txt", "%2e%2e/secret.txt", "link.txt", "a/../../secret.txt"] { #expect(files.file(for: URL(string: "atmos-page://page/\(path)")!) == nil, "\(path)") }
+    }
+}
+
+@Suite struct WaterTests {
+    private func pane(_ amount: Float = 0.5, size: Float = 0.5, seed: UInt64 = 7) -> WaterSimulation { WaterSimulation(aspect: 1.6, rain: .init(amount: amount, size: size), seed: seed) }
+
+    @Test func sameRainFallsTheSameWay() {
+        var a = pane(), b = pane(), c = pane(seed: 8)
+        a.advance(8); b.advance(8); c.advance(8)
+        #expect(a.drops.map(\.position) == b.drops.map(\.position))
+        #expect(a.drops.map(\.position) != c.drops.map(\.position))
+    }
+
+    @Test(arguments: [Float(0), 0.5, 1]) func staysHealthyForLong(amount: Float) {
+        // Five minutes, in frames of uneven length.
+        var pane = pane(amount, size: 1), runs = 0
+        for step in 0..<3_000 {
+            pane.advance(step % 3 == 0 ? 0.05 : 0.125, stepsPerSecond: 30)
+            if pane.drops.contains(where: { $0.velocity.y < -0.02 }) { runs += 1 }
+        }
+        #expect(pane.drops.count > 100 && pane.drops.count <= WaterSimulation.most)
+        #expect(runs > 30)
+        for drop in pane.drops {
+            #expect(drop.position.x.isFinite && drop.position.y.isFinite && drop.velocity.x.isFinite && drop.velocity.y.isFinite)
+            #expect(drop.radius > 0 && drop.radius <= 0.030 && drop.position.y > -0.06 && drop.position.y < 1.1)
+        }
+    }
+
+    @Test func onlyHeavyDropsRunAndTheyRunDown() {
+        var pane = pane()
+        var lightest: Float = 1, isDownward = true
+        for _ in 0..<1200 {
+            pane.advance(1 / 40)
+            for drop in pane.drops where simd_length(drop.velocity) > 0.05 { lightest = min(lightest, drop.radius); if drop.velocity.y > 0 { isDownward = false } }
+        }
+        #expect(lightest > 0.003 && lightest < 0.02)
+        #expect(isDownward)
+    }
+
+    @Test func moreAndLargerRainShows() {
+        func volume(_ amount: Float, _ size: Float) -> Float { var pane = pane(amount, size: size); pane.advance(30, stepsPerSecond: 40); return pane.drops.reduce(0) { $0 + $1.volume } }
+        #expect(volume(1, 0.5) > volume(0.2, 0.5) * 2)
+        #expect(volume(0.5, 1) > volume(0.5, 0) * 1.5)
     }
 }

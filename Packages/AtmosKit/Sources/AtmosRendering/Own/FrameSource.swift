@@ -51,7 +51,7 @@ final class PhotoSource: FrameSource, @unchecked Sendable {
         MediaStatus.post(nil, about: reference)
     }
 
-    private static func upload(_ image: CGImage, to device: any MTLDevice) -> (any MTLTexture)? {
+    static func upload(_ image: CGImage, to device: any MTLDevice) -> (any MTLTexture)? {
         let width = image.width, height = image.height
         guard let context = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
                                       bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
