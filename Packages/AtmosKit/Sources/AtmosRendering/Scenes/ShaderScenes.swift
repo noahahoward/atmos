@@ -22,6 +22,8 @@ enum Silk: ShaderDefinition {
 }
 
 /// Color that rises like water through each hour. The next hour starts over in the next color.
+///
+/// Swells roll through the whole picture, above and below the surface, so something moves at every minute of the hour.
 enum Tide: ShaderDefinition {
     static let id = "tide", name = "Tide", palette = "sunset"
     static let options = [SceneOption("waves", "Waves", .range(0...1), default: .number(0.5))]
@@ -29,18 +31,30 @@ enum Tide: ShaderDefinition {
     static let shader = """
     int hour = int(floor(u.hour));
     float3 water = u.colors[hour % 5].rgb, air = u.colors[(hour + 4) % 5].rgb;
-    float height = 0.05 * u.p.x;
-    // Beyond both edges at the ends of the hour, so the change of color is seamless.
+    float height = mix(0.026, 0.060, u.p.x);
+    // Swells, one behind the other from top to bottom. What the last hour left is water too, so both sides share them
+    // and the change of color at the full hour is seamless.
+    float shade = 1.06, glow = 0;
+    const int swells = 8;
+    for (int i = 0; i < swells; i++) {
+        float k = i, direction = i % 2 == 0 ? 1 : -1;
+        float wave = sin(p.x * (1.7 + 0.45 * k) + direction * u.phase * (3 + i % 3) + k * 1.9)
+                   + 0.55 * sin(p.x * (3.9 - 0.3 * k) - direction * u.phase * (4 + i % 4) + k * 0.7);
+        float crest = 1.02 - k * 0.138 + wave * height * 0.75 + 0.028 * sin(u.phase * (3 + i % 2) + k * 2.4);
+        float below = crest - p.y;
+        shade *= mix(1.0, 0.90, smoothstep(-pixel * 1.5, pixel * 1.5, below));
+        glow += smoothstep(-pixel * 1.5, pixel * 1.5, below) * exp(-max(below, 0.0) * 22);  // Light along each crest.
+    }
+    float3 body = float3(shade) + glow * 0.12;
+    // Beyond both edges at the ends of the hour.
     float level = mix(-0.20, 1.12, fract(u.hour));
-    float3 color = mix(air * 1.10 + 0.04, air * 0.72, saturate((1.12 - p.y) * 1.2));  // As the last hour left it.
+    float3 color = air * body + 0.02;
     for (int i = 0; i < 4; i++) {
         float k = 3 - i;
         float wave = sin(p.x * (2.6 + 0.7 * k) + u.phase * (2 + i) + k * 2.1) + 0.5 * sin(p.x * (5.3 - 0.6 * k) - u.phase * (3 + i) + k);
-        float surface = level + k * 0.038 + wave * height * (0.55 + 0.2 * k);
+        float surface = level + k * 0.038 + wave * height * (0.45 + 0.17 * k);
         float inside = smoothstep(-pixel * 1.5, pixel * 1.5, surface - p.y);
-        float depth = saturate((surface - p.y) * 1.2);
-        float3 layer = mix(water * 1.10 + 0.04, water * 0.72, depth);
-        color = mix(color, layer, inside * (i == 3 ? 1.0 : 0.30 + 0.12 * i));
+        color = mix(color, water * body + 0.02, inside * (i == 3 ? 1.0 : 0.30 + 0.12 * i));
     }
     return color;
     """

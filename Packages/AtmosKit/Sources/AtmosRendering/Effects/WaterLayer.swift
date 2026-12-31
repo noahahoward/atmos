@@ -8,7 +8,7 @@ import simd
 /// Every drop adds a smooth hill to a field. Where the field is high enough there is water, so drops that touch flow into one
 /// shape. The surface's slope at each point then bends the view as real water would.
 final class WaterLayer {
-    private struct Instance { var center: SIMD2<Float>, radius: Float, stretch: Float, seed: Float, tremble: Float, age: Float, pad: Float = 0, from: SIMD2<Float> }
+    private struct Instance { var center: SIMD2<Float>, tail: SIMD2<Float>, bend: SIMD2<Float>, from: SIMD2<Float>, front: Float, back: Float, wobble: Float, seed: Float }
     private struct Uniforms { var size: SIMD2<Float>, mist: Float, light: Float, regrow: Float, t: Float }
 
     private let device: any MTLDevice
@@ -67,7 +67,9 @@ final class WaterLayer {
         if elapsed > 0 { simulation!.advance(elapsed) }
         guard let field, let mist else { return }
 
-        let drops = simulation!.drops.map { Instance(center: $0.position, radius: $0.radius, stretch: $0.stretch, seed: $0.seed, tremble: $0.tremble * sin($0.age * 46), age: $0.age, from: $0.trailStart) }
+        let drops = simulation!.drops.map {
+            Instance(center: $0.position, tail: $0.tail, bend: $0.bend, from: $0.trailStart, front: $0.frontRadius, back: $0.tailRadius, wobble: $0.wobble, seed: $0.seed)
+        }
         dropCount = drops.count
         guard !drops.isEmpty, let instances = device.makeBuffer(bytes: drops, length: MemoryLayout<Instance>.stride * drops.count) else { return }
         // Mist returns too slowly for one frame's share to register, so it comes in larger steps.
@@ -87,6 +89,7 @@ final class WaterLayer {
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 0)
             encoder.setVertexBuffer(instances, offset: 0, index: 1)
+            encoder.setFragmentBuffer(instances, offset: 0, index: 1)
             body(encoder)
             encoder.endEncoding()
         }
@@ -112,50 +115,55 @@ final class WaterLayer {
     }
 
     private static let shader = """
-    struct Drop { float2 center; float radius, stretch, seed, tremble, age, pad; float2 from; };
+    struct Drop { float2 center, tail, bend, from; float front, back, wobble, seed; };
     struct Stroke { float4 position [[position]]; float2 at; float2 a [[flat]]; float2 b [[flat]]; float radius [[flat]]; };
     struct Water { float2 size; float mist, light, regrow, t; };
-    struct Corner { float4 position [[position]]; float2 local; float radius [[flat]], stretch [[flat]], seed [[flat]], tremble [[flat]]; };
+    struct Corner { float4 position [[position]]; float2 at; uint drop [[flat]]; };
 
     vertex float4 screenVertex(uint i [[vertex_id]]) { float2 p = float2((i << 1) & 2, i & 2); return float4(p * 2 - 1, 0, 1); }
 
-    static Corner place(uint corner, Drop d, constant Water &u, float reach) {
-        float2 side = float2(corner & 1 ? 1 : -1, corner & 2 ? 1 : -1);
-        // A running drop is drawn out upward.
-        float2 local = side * reach * float2(1.15, side.y > 0 ? 1.15 + d.stretch * 2.4 : 1.15), at = d.center + local * d.radius;
+    vertex Corner hillVertex(uint corner [[vertex_id]], uint i [[instance_id]], constant Water &u [[buffer(0)]], constant Drop *drops [[buffer(1)]]) {
+        Drop d = drops[i];
+        float reach = d.front * 1.62 + length(d.bend);
+        float2 low = min(d.center, d.tail) - reach, high = max(d.center, d.tail) + reach;
         Corner out;
-        out.position = float4(at.x / (u.size.x / u.size.y) * 2 - 1, at.y * 2 - 1, 0, 1);
-        out.local = local; out.radius = d.radius; out.stretch = d.stretch; out.seed = d.seed; out.tremble = d.tremble;
+        out.at = float2(corner & 1 ? high.x : low.x, corner & 2 ? high.y : low.y);
+        out.position = float4(out.at.x / (u.size.x / u.size.y) * 2 - 1, out.at.y * 2 - 1, 0, 1);
+        out.drop = i;
         return out;
     }
-    vertex Corner hillVertex(uint corner [[vertex_id]], uint i [[instance_id]], constant Water &u [[buffer(0)]], constant Drop *drops [[buffer(1)]]) { return place(corner, drops[i], u, 1.25); }
     /// A stroke from where the drop was to where it is.
     vertex Stroke wipeVertex(uint corner [[vertex_id]], uint i [[instance_id]], constant Water &u [[buffer(0)]], constant Drop *drops [[buffer(1)]]) {
         Drop d = drops[i];
-        float reach = d.radius * 1.1;
+        float reach = d.front * 1.1;
         float2 low = min(d.center, d.from) - reach, high = max(d.center, d.from) + reach;
         Stroke out;
         out.at = float2(corner & 1 ? high.x : low.x, corner & 2 ? high.y : low.y);
         out.position = float4(out.at.x / (u.size.x / u.size.y) * 2 - 1, out.at.y * 2 - 1, 0, 1);
-        out.a = d.from; out.b = d.center; out.radius = d.radius;
+        out.a = d.from; out.b = d.center; out.radius = d.front;
         return out;
     }
 
-    /// Distance from the middle of a drop, 1 at its edge. Clinging drops are uneven; running ones are smooth and taper upward.
-    static float outline(Corner in) {
-        float2 q = in.local;
-        if (q.y > 0) { q.y /= 1 + in.stretch * 2.0; q.x *= 1 + in.stretch * 0.75 * q.y; }
-        // Weight pulls resting drops into a slight pear shape.
-        float sag = saturate((in.radius - 0.003) * 160);
-        q.x *= 1 + 0.12 * sag * q.y;
-        q *= 1 + float2(-0.07, 0.07) * in.tremble;
-        float angle = atan2(q.y, q.x), uneven = (1 - in.stretch) * mix(0.02, 0.075, sag);
-        return length(q) * (1 + uneven * (sin(2 * angle + in.seed) + 0.6 * sin(3 * angle + in.seed * 2.3) + 0.18 * sin(5 * angle + in.seed * 4.1)));
-    }
-    fragment float2 hill(Corner in [[stage_in]]) {
-        float d = outline(in) / 1.25, f = max(1 - d * d, 0.0);
+    fragment float2 hill(Corner in [[stage_in]], constant Water &u [[buffer(0)]], constant Drop *drops [[buffer(1)]]) {
+        Drop d = drops[in.drop];
+        float2 axis = d.tail - d.center;
+        float h = length(axis);
+        float2 along = h > 1e-6 ? axis / h : float2(0, 1), across = float2(along.y, -along.x);
+        // One egg from the lowest point of the front to the tip of the tail, so nothing inside it is abrupt: light would bend there.
+        float half_ = (d.front + h + d.back) / 2;
+        float2 p = in.at - (d.center + along * (half_ - d.front));
+        float y = dot(p, along) / (half_ * (1 - d.wobble));
+        p -= d.bend * 1.6 * max(1 - y * y, 0.0);  // A curved path curves the drop.
+        float width = mix(d.front, d.back, smoothstep(-0.75, 1.15, y)) * (1 + d.wobble), radius = d.front;
+        float o = length(float2(dot(p, across) / width, y));
+        // The rim catches on the glass, not on the drop, so the outline shifts as the drop passes over it.
+        float large = saturate((d.front - 0.0022) * 220);
+        float catching = (noise(in.at * 95 + 31) - 0.5) * 0.24 + (noise(in.at * 210 + 7) - 0.5) * 0.05;
+        o *= 1 + catching * large * smoothstep(0.35, 1.0, o);
+        o /= 1.25;
+        float f = max(1 - o * o, 0.0);
         f *= f;
-        return float2(f, f * in.radius);
+        return float2(f, f * radius);
     }
     fragment float wipe(Stroke in [[stage_in]]) {
         float2 line = in.b - in.a, to = in.at - in.a;

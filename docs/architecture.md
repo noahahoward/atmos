@@ -69,7 +69,8 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   comparison, so nothing compiles while choosing. The scene is first drawn into a texture that effects can bend and blur.
   At 4112x2658 on an M5 Max an effect adds about 0.2 to 1.4 ms; all of them with a glass clock take 7.2 ms per frame.
 - **Raindrops on glass are simulated, not drawn from a pattern** (`WaterSimulation`). Drops cling until their weight beats the grip of
-  the glass, which varies from place to place, and they merge, follow wet paths and leave beads. `WaterLayer` adds up a smooth hill for
+  the glass, which varies from place to place, and they merge, follow wet paths and leave beads. A running drop has a front that
+  leads and a tail that holds on and then snaps after it, trembles as its speed changes, and catches on the glass, so its shape never settles. `WaterLayer` adds up a smooth hill for
   every drop, so touching drops flow together, and bends light at the surface by Snell's law, into the water and out through the
   glass. Falling rain and lightning are drawn first, so they show through the drops. A pre-rendered film was considered: an hour at
   4112x2658 would take tens of gigabytes and could not bend a live scene. The simulation takes about 0.05 ms per frame.

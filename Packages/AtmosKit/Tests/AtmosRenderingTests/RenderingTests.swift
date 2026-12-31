@@ -453,6 +453,18 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         }
     }
 
+    @Test(arguments: [0.01, 0.1, 0.3, 0.5, 0.7, 0.9, 0.99]) func tideMovesAllHourAllOver(share: Double) throws {
+        for waves in [0.0, 1] {
+            let images = try frames("tide", ["waves": .number(waves), "dim": .bool(false)], hour: 14 + share, motions: [0, 3])
+            // In every fifth of the height, a good part of the pixels change visibly within three seconds.
+            for band in 0..<5 {
+                let row = images[0].count / 150, range = band * 30 * row..<(band + 1) * 30 * row
+                let changed = range.filter { $0 % 4 < 3 && abs(Int(images[0][$0]) - Int(images[1][$0])) >= 3 }.count
+                #expect(changed > range.count / 25, "band \(band) at \(share) with waves \(waves): \(changed) of \(range.count)")
+            }
+        }
+    }
+
     @Test func tideChangesHourWithoutAJump() throws {
         let before = try frames("tide", ["dim": .bool(false)], hour: 13.9999)[0], after = try frames("tide", ["dim": .bool(false)], hour: 14.0001)[0]
         #expect(largestDifference(before, after) <= 14)
@@ -962,6 +974,25 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         }
         #expect(lightest > 0.003 && lightest < 0.02)
         #expect(isDownward)
+    }
+
+    @Test func runningDropsKeepChangingShape() {
+        var pane = pane(), lengths: [Float: [Float]] = [:], widths: [Float: [Float]] = [:]
+        for _ in 0..<1200 {
+            pane.advance(1 / 60)
+            for drop in pane.drops where drop.velocity.y < -0.05 {
+                lengths[drop.seed, default: []].append(drop.length)
+                widths[drop.seed, default: []].append(drop.frontRadius * (1 + drop.wobble) / drop.radius)
+                #expect(drop.length < 3.7 && drop.tailRadius > 0 && drop.tailRadius <= drop.frontRadius)
+            }
+        }
+        // Each drop that ran for at least half a second.
+        let long = lengths.filter { $0.value.count > 30 }
+        #expect(long.count > 5)
+        for (seed, values) in long {
+            #expect(values.max()! - values.min()! > 0.25, "length of \(seed)")
+            #expect(widths[seed]!.max()! - widths[seed]!.min()! > 0.05, "width of \(seed)")
+        }
     }
 
     @Test func moreAndLargerRainShows() {

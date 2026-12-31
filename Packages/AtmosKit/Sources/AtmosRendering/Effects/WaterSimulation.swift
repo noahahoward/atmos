@@ -12,8 +12,12 @@ struct WaterSimulation {
         var radius: Float
         /// Fixed for life; makes each drop's outline its own.
         var seed: Float
-        /// How far it is drawn out while running, and how much it still trembles from meeting another.
-        var stretch: Float = 0, tremble: Float = 0, age: Float = 0
+        /// The front leads and the tail clings behind it, so a running drop keeps changing shape. `position` is the front.
+        var tail = SIMD2<Float>(), tailVelocity = SIMD2<Float>(), isTailSlipping = false
+        /// Lags behind both, which bends the drop where its path curves.
+        var waist = SIMD2<Float>()
+        /// Trembling between wide and tall, as surface tension pulls it back into shape.
+        var wobble: Float = 0, wobbleSpeed: Float = 0
         /// Distance until it leaves the next bead.
         var untilBead: Float = 0
         /// Where it was when time last moved on, so that its trail has no gaps.
@@ -21,6 +25,22 @@ struct WaterSimulation {
         var trailStart: SIMD2<Float> { from.x.isNaN ? position : from }
         var isGone: Bool { radius <= 0 }
         var volume: Float { radius * radius * radius }
+
+        init(position: SIMD2<Float>, radius: Float, seed: Float, wobble: Float = 0, untilBead: Float = 0) {
+            self.position = position; self.radius = radius; self.seed = seed; self.wobble = wobble; self.untilBead = untilBead
+            tail = position + SIMD2(0, radius * 0.2)
+            waist = (position + tail) / 2
+        }
+
+        /// How far it is drawn out, in its own radii.
+        var length: Float { simd_distance(position, tail) / max(radius, 1e-6) }
+        /// Drawn out, a drop is thinner: the amount of water stays the same.
+        var frontRadius: Float { radius * pow(1 + 0.42 * max(length - 0.2, 0), -0.36) }
+        var tailRadius: Float { frontRadius * (0.30 + 0.62 * exp(-1.1 * max(length - 0.2, 0))) }
+        var bend: SIMD2<Float> {
+            let bend = waist - (position + tail) / 2, limit = radius * 0.7, size = simd_length(bend)
+            return size > limit ? bend * (limit / size) : bend
+        }
     }
     /// 0 to 1 each.
     struct Rain: Equatable { var amount: Float, size: Float }
@@ -97,56 +117,75 @@ struct WaterSimulation {
             // Mostly fine drops, and now and then a fat one.
             let radius = (chance() < 0.035 ? 0.0050 + 0.0055 * chance() : 0.0010 - 0.0014 * log(max(chance(), 0.02))) * scale
             if let hit = drop(at: place, reach: radius * 0.5) { feed(hit, volume: radius * radius * radius) } else if drops.count < Self.most {
-                drops.append(Drop(position: place, radius: radius, seed: chance() * 100, tremble: 0.5, untilBead: 0.02))
+                drops.append(Drop(position: place, radius: radius, seed: chance() * 100, wobble: 0.22, untilBead: 0.02))
             }
         }
     }
 
     private mutating func move(_ index: Int, _ dt: Float) {
         var drop = drops[index]
-        drop.age += dt
-        drop.tremble *= exp(-dt * 5)
         // Small drops dry out; big ones hardly change.
         drop.radius -= dt * 0.000_030
         guard drop.radius > 0.0007 else { drops[index].radius = 0; return }
 
-        let here = wetIndex(drop.position), wetness = min(wet[here], 1)
-        let grip = 0.0076 * (0.62 + 0.76 * Self.roughness(drop.position * 38)) * (1 - 0.30 * wetness)
+        let here = wetIndex(drop.position), wetness = min(wet[here], 1), speedBefore = drop.velocity.y
+        let rough = 0.72 * Self.roughness(drop.position * 38) + 0.28 * Self.roughness(drop.position * 120)
+        let grip = 0.0076 * (0.52 + 0.96 * rough) * (1 - 0.30 * wetness)
         // A moving drop needs less to keep going than a resting one to start.
         let ratio = grip * (drop.velocity.y < -0.01 ? 0.86 : 1) / drop.radius, pull = max(1 - ratio * ratio, 0) * 39
-        let drag = 0.0062 / (drop.radius * drop.radius)
-        if pull <= 0, simd_length(drop.velocity) < 0.004 {
-            drop.velocity = .zero
-            drop.stretch *= exp(-dt * 2.5)
-            drops[index] = drop
-            return
-        }
-        // Sideways, it feels its way along the roughness and toward wet glass.
-        let side = SIMD2<Float>(drop.radius * 1.6, 0), low = SIMD2<Float>(0, -drop.radius * 1.4), speed = -drop.velocity.y
-        let slope = Self.roughness((drop.position + low - side) * 30) - Self.roughness((drop.position + low + side) * 30)
-        let lure = min(wet[wetIndex(drop.position + low + side * 1.5)], 1) - min(wet[wetIndex(drop.position + low - side * 1.5)], 1)
-        drop.velocity.x += dt * speed * (slope * 60 + lure * 45)
-        drop.velocity.y -= dt * pull
-        drop.velocity /= 1 + dt * drag
-        drop.velocity.x = min(max(drop.velocity.x, -abs(drop.velocity.y) * 0.7), abs(drop.velocity.y) * 0.7)
-        drop.position += drop.velocity * dt
-        drop.stretch += (min(speed * 2.6, 1) - drop.stretch) * min(dt * 9, 1)
-        guard drop.position.y > -0.05, drop.position.x > -0.05, drop.position.x < aspect + 0.05 else { drops[index].radius = 0; return }
-        wet[wetIndex(drop.position)] = min(wet[wetIndex(drop.position)] + dt * 12, 1.2)
+        let drag = 0.0062 / (drop.radius * drop.radius), isRunning = pull > 0 || simd_length(drop.velocity) >= 0.004
+        if isRunning {
+            // Sideways, it feels its way along the roughness and toward wet glass.
+            let side = SIMD2<Float>(drop.radius * 1.6, 0), low = SIMD2<Float>(0, -drop.radius * 1.4), speed = -drop.velocity.y
+            let slope = Self.roughness((drop.position + low - side) * 30) - Self.roughness((drop.position + low + side) * 30)
+            let lure = min(wet[wetIndex(drop.position + low + side * 1.5)], 1) - min(wet[wetIndex(drop.position + low - side * 1.5)], 1)
+            drop.velocity.x += dt * speed * (slope * 60 + lure * 45)
+            drop.velocity.y -= dt * pull
+            drop.velocity /= 1 + dt * drag
+            drop.velocity.x = min(max(drop.velocity.x, -abs(drop.velocity.y) * 0.7), abs(drop.velocity.y) * 0.7)
+            drop.position += drop.velocity * dt
+            guard drop.position.y > -0.05, drop.position.x > -0.05, drop.position.x < aspect + 0.05 else { drops[index].radius = 0; return }
+            wet[wetIndex(drop.position)] = min(wet[wetIndex(drop.position)] + dt * 12, 1.2)
+            // Water left behind as a film too thin to see.
+            drop.radius = cbrt(max(drop.volume - drop.radius * drop.radius * simd_length(drop.velocity) * dt * 0.012, 0))
+            drop.untilBead -= simd_length(drop.velocity) * dt
+        } else { drop.velocity = .zero }
 
-        // Water left behind: a film too thin to see, and beads.
-        let moved = simd_length(drop.velocity) * dt
-        drop.radius = cbrt(max(drop.volume - drop.radius * drop.radius * moved * 0.012, 0))
-        drop.untilBead -= moved
-        if drop.untilBead <= 0, drop.radius > 0.004, drops.count < Self.most {
+        reshape(&drop, dt, speedChange: drop.velocity.y - speedBefore)
+        // Beads pinch off where the tail lets go.
+        if drop.untilBead <= 0, drop.isTailSlipping, drop.radius > 0.004, drop.length > 0.9, drops.count < Self.most {
             drop.untilBead = drop.radius * (0.7 + 3.4 * chance())
             let size = drop.radius * (0.10 + 0.22 * chance() * chance())
-            let place = drop.position + SIMD2((chance() - 0.5) * drop.radius * 0.7, drop.radius * (1.25 + drop.stretch * 1.4))
-            drops.append(Drop(position: place, radius: size, seed: chance() * 100, untilBead: 0.02))
+            drops.append(Drop(position: drop.tail + SIMD2((chance() - 0.5) * drop.radius * 0.3, drop.radius * 0.35), radius: size, seed: chance() * 100, wobble: 0.15, untilBead: 0.02))
             drop.radius = cbrt(max(drop.volume - size * size * size, 0))
+            drop.wobbleSpeed += 2.5
         }
         drops[index] = drop
-        meetNeighbors(of: index)
+        if isRunning { meetNeighbors(of: index) }
+    }
+
+    /// The tail holds on until it is stretched too far, then snaps after the front. The whole drop trembles as its speed changes.
+    private mutating func reshape(_ drop: inout Drop, _ dt: Float, speedChange: Float) {
+        guard drop.radius > 0.0022 else {  // Too small to see it.
+            drop.tail = drop.position + SIMD2(0, drop.radius * 0.2); drop.waist = (drop.position + drop.tail) / 2; drop.wobble *= exp(-dt * 8)
+            return
+        }
+        // At rest, the tail sits just above the front.
+        let back = drop.position + SIMD2(0, drop.radius * 0.2) - drop.tail, distance = simd_length(back), stretched = distance / drop.radius
+        let hold = 0.45 + 2.1 * Self.roughness(drop.tail * 60 + 17)
+        if stretched > hold { drop.isTailSlipping = true } else if stretched < 0.15 { drop.isTailSlipping = false }
+        let wanted: SIMD2<Float> = drop.isTailSlipping && distance > 0 ? back / distance * stretched * drop.radius * 15 + drop.velocity * 0.7
+                                                                        : (drop.velocity.y < -0.01 ? drop.velocity * 0.18 : back * 1.5)
+        drop.tailVelocity += (wanted - drop.tailVelocity) * min(dt * 28, 1)
+        drop.tail += drop.tailVelocity * dt
+        // However rough the glass, surface tension holds it together.
+        let gap = drop.tail - drop.position, size = simd_length(gap), most = drop.radius * 3.6
+        if size > most { drop.tail = drop.position + gap * (most / size) }
+        drop.waist += ((drop.position + drop.tail) / 2 - drop.waist) * min(dt * 9, 1)
+
+        let pace = min(0.030 / pow(drop.radius, 1.5), 44)
+        drop.wobbleSpeed += dt * (-pace * pace * drop.wobble - pace * 0.34 * drop.wobbleSpeed) + min(max(speedChange * 14, -1.5), 1.5)
+        drop.wobble = min(max(drop.wobble + drop.wobbleSpeed * dt, -0.24), 0.24)
     }
 
     // MARK: - Meeting
@@ -188,7 +227,7 @@ struct WaterSimulation {
 
     private mutating func feed(_ index: Int, volume: Float) {
         drops[index].radius = min(cbrt(drops[index].volume + volume), 0.030)
-        drops[index].tremble = min(drops[index].tremble + 0.35, 1)
+        drops[index].wobbleSpeed += 5 * min(cbrt(volume) / drops[index].radius, 1)
     }
 
     private mutating func meetNeighbors(of index: Int) {
@@ -198,18 +237,26 @@ struct WaterSimulation {
         near(drop.position) { other in
             guard other != index else { return false }
             var gap = drops[other].position - drop.position
-            if gap.y > 0 { gap.y /= 1 + drop.stretch * 0.8 }
+            if gap.y > 0 { gap.y /= 1 + max(drop.length - 0.2, 0) * 0.5 }
             // Beads it has just left stay behind.
-            if gap.y > drop.radius * 0.9, drops[other].radius < drop.radius * 0.4 { return false }
+            if gap.y > drop.radius * 0.6, drops[other].radius < drop.radius * 0.4 { return false }
             if simd_length(gap) < (drop.radius + drops[other].radius) * 0.93 { met.append(other) }
             return false
         }
         for other in met {
             let a = drops[index], b = drops[other], total = a.volume + b.volume, share = b.volume / total
-            drops[index].position = simd_mix(a.position, b.position, SIMD2(repeating: share))
-            drops[index].velocity = simd_mix(a.velocity, b.velocity, SIMD2(repeating: share))
-            drops[index].radius = min(cbrt(total), 0.030)
-            drops[index].tremble = min(a.tremble + 0.3 + share, 1)
+            var one = a
+            one.radius = min(cbrt(total), 0.030)
+            one.velocity = a.velocity * (1 - share)
+            if b.radius > a.radius * 0.4 {
+                // Two of a size flow together: for a moment the new drop reaches across both, then draws itself in.
+                (one.position, one.tail) = b.position.y < a.position.y ? (b.position, a.tail) : (a.position, b.position)
+                one.waist = simd_mix(a.position, b.position, SIMD2(repeating: 0.5))
+                one.isTailSlipping = true
+                one.tailVelocity = .zero
+            }
+            one.wobbleSpeed += 7 * min(b.radius / a.radius, 1)
+            drops[index] = one
             drops[other].radius = 0
         }
     }
