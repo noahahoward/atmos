@@ -25,6 +25,7 @@ targets:
     sources:
       - App
       - { path: THIRD_PARTY.md, buildPhase: resources }
+      - { path: LICENSE, buildPhase: resources }
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.noahahoward.atmos

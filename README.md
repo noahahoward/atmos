@@ -4,7 +4,7 @@ Live, customizable wallpaper for the macOS desktop **and lock screen**. Free, an
 
 ## Install
 
-Requires a Mac with Apple silicon (M1 or later) and macOS 26 or later. Paste this into Terminal:
+Requires a Mac with Apple silicon (not Intel) and macOS 26 or later. Paste this into Terminal:
 
 ```sh
 curl -fL https://github.com/noahahoward/atmos/releases/latest/download/Atmos.zip -o /tmp/Atmos.zip \
@@ -119,3 +119,7 @@ Extension log: `log stream --predicate 'subsystem == "io.github.noahahoward.atmo
 Lock screen support relies on private macOS features, so a macOS update can break it.
 See [architecture](docs/architecture.md) and [lock screen findings](docs/lock-screen-findings.md).
 Parts of the extension are adapted from Phosphene; see [THIRD_PARTY.md](THIRD_PARTY.md).
+
+## License
+
+[MIT](LICENSE). Atmos is an independent project, not connected with Apple, YouTube or Wallpaper Engine.
