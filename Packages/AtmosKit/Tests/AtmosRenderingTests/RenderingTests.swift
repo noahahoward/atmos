@@ -685,7 +685,9 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
         // Clear everywhere, even with every effect on, except for the icon in the corner.
         let bare = try overPlayer(effects: SceneCatalog.effects.map(\.id), mark: mark)
         for y in stride(from: 0, to: 300, by: 7) { for x in stride(from: 0, to: 400, by: 7) { #expect(bare(x, y) == [0, 0, 0, 0]) } }
-        #expect(bare(480 - 26 - 20, 300 - 26 - 14) == [0, 0, 255, 255])
+        // White at half strength, not red.
+        #expect(bare(480 - 26 - 15, 300 - 26 - 10) == [128, 128, 128, 128])
+        #expect(bare(480 - 26 - 31, 300 - 26 - 10) == [0, 0, 0, 0])
         // The clock is drawn with clean edges, and is solid even when glass is chosen.
         var glass = clock
         glass.values["material"] = .text("glass")
@@ -698,6 +700,54 @@ private func pixels(backdrop: [String: OptionValue] = [:], clock: [String: Optio
             if pixel[3] == 255 { opaque += 1 } else if pixel[3] == 0 { clear += 1 }
         } }
         #expect(opaque > 1000 && clear > 60_000)
+    }
+
+    @Test func theMenuBarStripIsNeverSolidOverYouTubeUnlessItShouldBe() throws {
+        func top(amount: Float, plain: Float) throws -> Int {
+            let item = try #require(MediaReference(link: "https://youtu.be/aqz-KE-bpKQ"))
+            let renderer = try FrameRenderer(composition: Composition(backdrop: LayerSettings(sceneID: "own", values: ["source": .text(item.text)]), clock: nil), backdrops: BackdropPool())
+            let pixels = try FrameRenderer.makeBuffer(from: FrameRenderer.makePool(width: 64, height: 64))
+            renderer.markImage = red()
+            renderer.menuBarShade = .init(light: 0, amount: amount, height: 10, plain: plain)
+            try renderer.render(into: pixels, date: noon, motion: 0)
+            CVPixelBufferLockBaseAddress(pixels, .readOnly)
+            defer { CVPixelBufferUnlockBaseAddress(pixels, .readOnly) }
+            return Int(CVPixelBufferGetBaseAddress(pixels)!.load(fromByteOffset: 3, as: UInt8.self))
+        }
+        #expect(try top(amount: 0, plain: 1) == 0)  // The lock screen.
+        #expect(try top(amount: 1, plain: 1) == 255)
+        #expect((100...200).contains(try top(amount: 1, plain: 0)))
+    }
+
+    @Test func clipsUseTheChosenTimes() throws {
+        func clip(_ values: [String: OptionValue], link: String = "https://youtu.be/aqz-KE-bpKQ?t=9") throws -> PlayerClip {
+            let item = try #require(MediaReference(link: link))
+            return try #require(PlayerClip(Composition(backdrop: LayerSettings(sceneID: "own", values: values.merging(["source": .text(item.text)]) { $1 }), clock: nil)))
+        }
+        #expect(try clip([:]).start == 9 && clip([:]).end == nil)
+        let both = try clip(["start": .text("0:15"), "end": .text("2:00")])
+        #expect(both.start == 15 && both.end == 120)
+        #expect(try clip(["start": .text("0:00")]).start == 0)
+        #expect(try clip(["start": .text("1:00"), "end": .text("0:30")]).end == nil)
+        #expect(try clip(["start": .text("0);alert(1"), "end": .number(4)]) == clip([:]))
+    }
+
+    @Test func videosGoOnWhereTheyWere() throws {
+        let store = try #require(UserDefaults(suiteName: "atmos-test-\(UUID().uuidString)"))
+        func clip(_ id: String, end: String = "") throws -> PlayerClip {
+            let item = try #require(MediaReference(link: "https://youtu.be/\(id)"))
+            return try #require(PlayerClip(Composition(backdrop: LayerSettings(sceneID: "own", values: ["source": .text(item.text), "start": .text("10"), "end": .text(end)]), clock: nil)))
+        }
+        let video = try clip("aqz-KE-bpKQ")
+        #expect(PlayerMemory.position(in: video, in: store) == nil)
+        PlayerMemory.keep(50, of: video, in: store, now: noon)
+        #expect(PlayerMemory.position(in: video, in: store, now: noon.addingTimeInterval(4)) == 54)
+        #expect(PlayerMemory.position(in: video, in: store, now: noon.addingTimeInterval(4000)) == nil)
+        #expect(try PlayerMemory.position(in: clip("aqz-KE-bpKR"), in: store, now: noon) == nil)
+        // Too close to the end to be seen before it starts over.
+        let short = try clip("aqz-KE-bpKQ", end: "60")
+        PlayerMemory.keep(50, of: short, in: store, now: noon)
+        #expect(PlayerMemory.position(in: short, in: store, now: noon) == nil)
     }
 
     @Test func stillsOfYouTubeLooksAreNeverClear() throws {

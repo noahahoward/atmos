@@ -37,6 +37,8 @@ public struct SceneOption: Hashable, Sendable, Identifiable {
         case date
         /// A short line of the user's own text.
         case text(limit: Int)
+        /// A moment in a video, such as "1:30". Empty means not chosen.
+        case time
         /// A `MediaReference` as text. Empty means not chosen yet.
         case media
     }
@@ -75,6 +77,7 @@ public struct SceneOption: Hashable, Sendable, Identifiable {
         case (.choice(let choices), .text(let id)) where choices.contains { $0.id == id }: return value!
         case (.color, .text(let hex)) where RGB(hex: hex) != nil: return value!
         case (.date, .text(let text)) where text.isEmpty || Self.date(from: text) != nil: return value!
+        case (.time, .text(let text)) where text.isEmpty || ClipTime.seconds(text) != nil: return value!
         case (.media, .text(let text)) where text.isEmpty || MediaReference(text) != nil: return value!
         case (.text(let limit), .text(let text)): return .text(String(text.filter { !$0.isNewline }.prefix(limit)))
         default: return defaultValue

@@ -73,3 +73,20 @@ public struct YouTubeVideo: Hashable, Sendable {
         return (match.1.flatMap { Int($0) } ?? 0) * 3600 + (match.2.flatMap { Int($0) } ?? 0) * 60 + (match.3.flatMap { Int($0) } ?? 0)
     }
 }
+
+/// Moments in a video as people write them.
+public enum ClipTime {
+    /// Reads "90", "1:30" and "1:02:03". nil for anything else.
+    public static func seconds(_ text: String) -> Int? {
+        let parts = text.trimmingCharacters(in: .whitespaces).split(separator: ":", omittingEmptySubsequences: false)
+        guard (1...3).contains(parts.count), parts.allSatisfy({ (1...5).contains($0.count) && $0.allSatisfy { $0.isASCII && $0.isNumber } }) else { return nil }
+        let numbers = parts.map { Int($0)! }
+        guard numbers.dropFirst().allSatisfy({ $0 < 60 }) else { return nil }
+        return numbers.reduce(0) { $0 * 60 + $1 }
+    }
+
+    public static func text(_ seconds: Int) -> String {
+        let hours = seconds / 3600, rest = String(format: hours > 0 ? "%02d:%02d" : "%d:%02d", seconds / 60 % 60, seconds % 60)
+        return hours > 0 ? "\(hours):\(rest)" : rest
+    }
+}

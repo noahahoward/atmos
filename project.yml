@@ -7,8 +7,8 @@ packages:
   AtmosKit: { path: Packages/AtmosKit }
 settings:
   base:
-    MARKETING_VERSION: "0.4.0"
-    CURRENT_PROJECT_VERSION: "4"
+    MARKETING_VERSION: "0.5.0"
+    CURRENT_PROJECT_VERSION: "5"
     # Ad hoc by default so anyone can build. Override CODE_SIGN_IDENTITY for releases.
     CODE_SIGN_STYLE: Manual
     CODE_SIGN_IDENTITY: "-"

@@ -90,7 +90,8 @@ struct StudioView: View {
                 Picker("Scene", selection: Binding(get: { backdrop.id }, set: { model.composition.backdrop.sceneID = $0 })) {
                     ForEach(SceneCatalog.backdrops) { Text($0.name).tag($0.id) }
                 }
-                ForEach(backdrop.visibleOptions(model.composition.backdrop.values).filter { !model.showsPlayer || ["source", "fit"].contains($0.id) }) { OptionControl(option: $0, values: $model.composition.backdrop.values, isMediaUsed: model.uses) }
+                ForEach(backdrop.visibleOptions(model.composition.backdrop.values).filter { model.showsPlayer ? ["source", "fit", "start", "end"].contains($0.id) : !["start", "end"].contains($0.id) }) { OptionControl(option: $0, values: $model.composition.backdrop.values, isMediaUsed: model.uses) }
+                if model.showsPlayer { Text("Times are minutes and seconds, such as 0:15. The video repeats between them. YouTube shows its title and buttons whenever a video starts, so Atmos waits 10 seconds before showing it.").font(.caption).foregroundStyle(.secondary) }
             }
             Section("Clock") {
                 Toggle("Show clock", isOn: Binding(

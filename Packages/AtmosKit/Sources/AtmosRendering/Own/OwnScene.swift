@@ -6,6 +6,9 @@ final class OwnScene: BackdropScene {
     static let descriptor = SceneDescriptor(id: "own", name: "Photo, Video or Web", options: [
         SceneOption("source", "Source", .media, default: .text("")),
         SceneOption("fit", "Size", .choice([.init("fill", "Fill the screen"), .init("fit", "Show all of it")]), default: .text("fill")),
+        // Only for YouTube links.
+        SceneOption("start", "Start at", .time, default: .text(""), shownWhen: .init("source", startingWith: "web-link")),
+        SceneOption("end", "End at", .time, default: .text(""), shownWhen: .init("source", startingWith: "web-link")),
         SceneOption("speed", "Speed", .range(0.25...2), default: .number(1), shownWhen: .init("source", startingWith: "video")),
         SceneOption("quality", "Quality", .choice([.init("smooth", "Smooth"), .init("sharp", "Sharp")]), default: .text("smooth"), shownWhen: .init("source", startingWith: "web")),
         SceneOption("pointer", "Follow the pointer", .toggle, default: .bool(true), shownWhen: .init("source", startingWith: "web")),

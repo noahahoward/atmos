@@ -68,7 +68,7 @@ public final class FrameRenderer {
     public var menuBarShade: MenuBarShade?
 
     /// Whether YouTube's player shows beneath this picture, which is then clear except for the clock.
-    public var showsPlayer: Bool { !isStill && LivePlayer.source(of: composition) != nil }
+    public var showsPlayer: Bool { !isStill && PlayerClip(composition) != nil }
 
     /// Where the pointer is, -1 to 1 from the middle to each edge, with y pointing up. Ease it for a smooth view.
     public var pointer = SIMD2<Float>()
@@ -101,6 +101,10 @@ public final class FrameRenderer {
         struct Shade { float light, amount, height, plain; };
         fragment float4 menuBarShade(float4 position [[position]], constant Shade &u [[buffer(0)]], float4 scene [[color(0)]]) {
             if (position.y >= u.height) discard_fragment();
+            if (scene.a < 1) {
+                // Over YouTube's player, whose colors are out of reach, a veil does.
+                return mix(scene, float4(float3(u.light), 1), u.amount * (u.plain > 0.5 ? 1.0 : 0.6));
+            }
             float3 color = scene.rgb;
             float brightness = dot(color, float3(0.2126, 0.7152, 0.0722));
             // Deepens the scene's own color rather than graying it, and hardly touches what already suits the text.
@@ -165,12 +169,11 @@ public final class FrameRenderer {
             encoder = try Self.beginPass(on: target, keeping: true, in: buffer)
         }
         if let face { clock.draw(face, into: encoder) }
-        // Over everything, because it must be shown as it is.
         if showsPlayer, let image = markImage ?? YouTubeMark.shared.image() {
             if mark == nil { mark = try MarkLayer(device: device, pixelFormat: Self.pixelFormat) }
             mark?.draw(image, size: size, scale: scale, trailingInset: clockTrailingInset, in: buffer, into: encoder)
         }
-        if var shade = menuBarShade {
+        if var shade = menuBarShade, shade.amount > 0 {
             encoder.setRenderPipelineState(shadePipeline)
             encoder.setFragmentBytes(&shade, length: MemoryLayout<MenuBarShade>.stride, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)

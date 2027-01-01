@@ -299,6 +299,25 @@ private func remove(_ store: SettingsStore) { try? FileManager.default.removeIte
         #expect(YouTubeVideo("https://youtu.be/aqz-KE-bpKQ?t=soon")?.start == 0)
     }
 
+    @Test func readsTimesInVideos() {
+        for (text, seconds) in [("90", 90), ("0:15", 15), (" 1:30 ", 90), ("1:02:03", 3723)] { #expect(ClipTime.seconds(text) == seconds) }
+        for text in ["", ":", "1:", "1:75", "-5", "1:2:3:4", "abc", "1.5", "999999"] { #expect(ClipTime.seconds(text) == nil, "\(text)") }
+        for seconds in [0, 15, 90, 3723] { #expect(ClipTime.seconds(ClipTime.text(seconds)) == seconds) }
+        #expect(ClipTime.text(3723) == "1:02:03" && ClipTime.text(65) == "1:05")
+    }
+
+    @Test func videosKeepPlayingBehindWindows() {
+        var state = PlaybackState()
+        state.isCovered = true
+        #expect(state.playsVideo && state.frameRate == 1)
+        state.isLowPower = true
+        #expect(!state.playsVideo)
+        state.mode = .locked
+        #expect(state.playsVideo)
+        state.isDisplayAsleep = true
+        #expect(!state.playsVideo)
+    }
+
     @Test func linksAreCompletedAndChecked() {
         #expect(MediaReference(link: "example.com/a")?.place == "https://example.com/a")
         #expect(MediaReference(link: "http://www.example.com")?.place == "https://www.example.com")

@@ -3,7 +3,7 @@ import AtmosCore
 import Metal
 import os
 
-/// The official YouTube icon, shown unchanged over YouTube videos. Loaded from Google when first needed, since those videos need the
+/// The official YouTube icon, drawn over YouTube videos as a quiet, see-through mark. Loaded from Google when first needed, since those videos need the
 /// internet anyway, and kept in memory only.
 final class YouTubeMark: Sendable {
     static let shared = YouTubeMark()
@@ -53,7 +53,9 @@ final class MarkLayer {
         pipeline = try makePipeline(device: device, source: """
         fragment float4 mark(float4 position [[position]], constant float4 &frame [[buffer(0)]], texture2d<float> image [[texture(0)]]) {
             constexpr sampler smooth(filter::linear, mip_filter::linear);
-            return image.sample(smooth, (position.xy - frame.xy) / frame.zw);
+            float4 color = image.sample(smooth, (position.xy - frame.xy) / frame.zw);
+            // White where the icon is red, and a hole where its triangle is white. Half of the video shows through.
+            return float4(saturate(color.a - min(color.g, color.b)) * 0.5);
         }
         """, fragment: "mark", pixelFormat: pixelFormat, blended: true)
     }
@@ -62,7 +64,7 @@ final class MarkLayer {
     func draw(_ image: CGImage, size: SIMD2<Float>, scale: Float, trailingInset: Float, in buffer: any MTLCommandBuffer, into encoder: any MTLRenderCommandEncoder) {
         if texture == nil { texture = PhotoSource.upload(image, to: device) }
         guard let texture else { return }
-        let width = (40 * scale).rounded(), height = (width * Float(texture.height) / Float(texture.width)).rounded(), margin = (26 * scale).rounded()
+        let width = (30 * scale).rounded(), height = (width * Float(texture.height) / Float(texture.width)).rounded(), margin = (26 * scale).rounded()
         let left = size.x - trailingInset - margin - width, top = size.y - margin - height
         guard left > 0, top > 0 else { return }
         var frame = SIMD4(left.rounded(), top.rounded(), width, height)

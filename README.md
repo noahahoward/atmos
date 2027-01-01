@@ -52,7 +52,8 @@ Choose the scene **Photo, Video or Web**, then choose or drop a file, or paste a
 - HTML pages: a single file, or a folder with an `index.html`
 - Wallpaper Engine's **web** and **video** wallpapers (choose the wallpaper's folder). Its "scene" wallpapers can't be used
 - Any web page or YouTube video that allows it. YouTube videos show in YouTube's own player, which nothing can click, pause or
-  skip by accident. Effects and glass don't apply to them, they need internet, and they may show ads
+  skip by accident. **Start at** and **End at** leave out an intro or ending. Effects and glass don't apply to YouTube videos,
+  they need internet, and they may show ads. They keep playing behind windows, except in Low Power Mode
 
 All of them work with the clock, and always without sound. Your own files and web pages also work with effects. Atmos keeps a copy of your
 files in `~/Library/Application Support/Atmos/Media`.

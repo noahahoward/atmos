@@ -270,13 +270,14 @@ public final class WallpaperSurface: @unchecked Sendable {
 
     private func updatePlayers() {
         // Previews in System Settings are too small and short-lived for a player.
-        let looks = state.isPreview ? [] : [desktop, lock].compactMap { $0.flatMap { LivePlayer.source(of: $0.composition) } }
-        for player in players where !looks.contains(where: { $0.video == player.video }) { player.close() }
-        players.removeAll { player in !looks.contains { $0.video == player.video } }
-        for look in looks where !players.contains(where: { $0.video == look.video }) { players.append(LivePlayer(look.video, look.reference, in: root)) }
-        let shown = LivePlayer.source(of: current.composition)?.video, showsAll = current.composition.backdrop.values["fit"] == .text("fit")
+        let clips = state.isPreview ? [] : [desktop, lock].compactMap { $0.flatMap { PlayerClip($0.composition) } }
+        let shown = PlayerClip(current.composition), showsAll = current.composition.backdrop.values["fit"] == .text("fit")
+        // New ones first, so that a player both need keeps running.
+        for clip in clips where !players.contains(where: { $0.clip == clip }) { players.append(LivePlayer(clip, in: root)) }
+        for player in players where !clips.contains(player.clip) { player.close() }
+        players.removeAll { !clips.contains($0.clip) }
         for player in players {
-            player.update(size: size, isShowing: player.video == shown, isPlaying: player.video == shown && !state.isDisplayAsleep && state.frameRate > 1, showsAll: showsAll)
+            player.update(size: size, isShowing: player.clip == shown, isPlaying: player.clip == shown && state.playsVideo, showsAll: showsAll)
         }
         video.isOpaque = players.isEmpty
     }

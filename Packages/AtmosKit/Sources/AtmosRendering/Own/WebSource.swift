@@ -103,9 +103,15 @@ final class WebSource: FrameSource, @unchecked Sendable {
     private let page: PageFiles?
     private var retry: DispatchWorkItem?, attempts = 0
     private var wantsToPlay = true, showsAll = false
+    private let clip: PlayerClip?
+    /// Hears what YouTube's player says: "loading", "playing", "turn" when it is about to go back to the start, "at", "state" or "error"
+    /// and a number.
+    var onPlayer: ((String) -> Void)?
+    var size: CGSize { web.frame.size }
 
-    init(_ reference: MediaReference, library: MediaLibrary) {
+    init(_ reference: MediaReference, library: MediaLibrary, clip: PlayerClip? = nil) {
         self.reference = reference
+        self.clip = clip
         let settings = WKWebViewConfiguration(), bounds = CGRect(x: 0, y: 0, width: 1512, height: 982)
         settings.websiteDataStore = .nonPersistent()
         settings.mediaTypesRequiringUserActionForPlayback = []
@@ -144,9 +150,10 @@ final class WebSource: FrameSource, @unchecked Sendable {
     }
 
     private func load() {
-        if let video = YouTubeVideo(reference.place), reference.kind == .link {
+        if let clip {
             // YouTube asks apps to say who is playing its videos.
-            web.loadHTMLString(Self.player(video), baseURL: URL(string: "https://io.github.noahahoward.atmos"))
+            onPlayer?("loading")
+            web.loadHTMLString(Self.player(clip, from: PlayerMemory.position(in: clip) ?? clip.start), baseURL: URL(string: "https://io.github.noahahoward.atmos"))
         } else if reference.kind == .link, let url = URL(string: reference.place) {
             web.load(URLRequest(url: url))
         } else if let page {
@@ -176,6 +183,7 @@ final class WebSource: FrameSource, @unchecked Sendable {
     }
 
     func play(_ isPlaying: Bool) { wantsToPlay = isPlaying; tellPlayer() }
+    func goBackToStart() { web.evaluateJavaScript("window.atmosBegin&&atmosBegin()") }
     func showAll(_ showsAll: Bool) { if self.showsAll != showsAll { self.showsAll = showsAll; tellPlayer() } }
     private func tellPlayer() { web.evaluateJavaScript("window.atmos&&atmos(\(wantsToPlay),\(showsAll))") }
 
@@ -228,6 +236,8 @@ final class WebSource: FrameSource, @unchecked Sendable {
 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         guard message.frameInfo.isMainFrame, let text = message.body as? String, YouTubeVideo(reference.place) != nil else { return }
+        onPlayer?(text)
+        guard text == "playing" || text.hasPrefix("error") else { return }
         switch text {
         case "playing": MediaStatus.post(nil, about: reference)
         case "error 100": MediaStatus.post("This video was removed or is private.", about: reference)
@@ -245,21 +255,30 @@ final class WebSource: FrameSource, @unchecked Sendable {
     window.wallpaperRegisterMediaPlaybackListener=window.wallpaperRegisterMediaTimelineListener=()=>{};
     """
 
-    /// YouTube's own embedded player and nothing else. It starts again if something other than Atmos pauses it.
-    private static func player(_ video: YouTubeVideo) -> String {
+    /// YouTube's own embedded player and nothing else. It starts again if something other than Atmos pauses it, and goes back to the
+    /// start just before the end, where YouTube would show other videos. Loading sometimes gets stuck, and asking again helps. Filling the screen, it reaches a little past every edge: YouTube
+    /// keeps a thin progress line along the lower one.
+    private static func player(_ clip: PlayerClip, from first: Int) -> String {
         """
         <!DOCTYPE html><meta charset="utf-8"><meta name="referrer" content="strict-origin-when-cross-origin">
         <style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:0;
-        pointer-events:none;width:max(100vw,177.78vh);height:max(100vh,56.25vw)}.all iframe{width:min(100vw,177.78vh);height:min(100vh,56.25vw)}</style><div id="player"></div>
+        pointer-events:none;width:max(102vw,181.34vh);height:max(102vh,57.38vw)}.all iframe{width:min(100vw,177.78vh);height:min(100vh,56.25vw)}</style><div id="player"></div>
         <script>
-        const say=m=>webkit.messageHandlers.atmos.postMessage(m);let player,wanted=true;
+        const say=m=>webkit.messageHandlers.atmos.postMessage(m);let player,wanted=true,turning=false;const start=\(clip.start),end=\(clip.end ?? 0);
         for(const e of ['keydown','keyup','keypress'])addEventListener(e,k=>{k.preventDefault();k.stopImmediatePropagation()},true);
-        const follow=()=>{if(!player||!player.getPlayerState)return;const s=player.getPlayerState();if(wanted&&s===2)player.playVideo();if(!wanted&&(s===1||s===3))player.pauseVideo()};
+        const begin=()=>{turning=false;player.seekTo(start<player.getDuration()-1?start:0,true)};window.atmosBegin=begin;
+        const follow=()=>{if(!player||!player.getPlayerState)return;const s=player.getPlayerState();if(wanted&&s===0)begin();if(wanted&&(s===0||s===2||s===5))player.playVideo();
+          if(!wanted&&(s===1||s===3))player.pauseVideo()};
+        const turn=()=>{if(!player||!player.getPlayerState||player.getPlayerState()!==1)return;const length=player.getDuration(),data=player.getVideoData&&player.getVideoData();
+          const stop=end&&(end<length||!length)?end:data&&data.isLive?0:length;const left=stop-player.getCurrentTime();
+          if(stop>2&&left<=.15)begin();else if(stop>2&&left<=1&&!turning){turning=true;say('turn')}};
         window.atmos=(play,all)=>{wanted=play;document.body.classList.toggle('all',all);follow()};
-        function onYouTubeIframeAPIReady(){player=new YT.Player('player',{host:'https://www.youtube-nocookie.com',videoId:'\(video.id)',
-          playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,playsinline:1,rel:0,iv_load_policy:3,loop:1,playlist:'\(video.id)',start:\(video.start)},
-          events:{onReady:e=>{e.target.mute();e.target.playVideo()},onStateChange:e=>{if(e.data===1)say('playing');setTimeout(follow,300)},onError:e=>say('error '+e.data)}})}
-        setInterval(follow,3000);
+        function onYouTubeIframeAPIReady(){player=new YT.Player('player',{host:'https://www.youtube-nocookie.com',videoId:'\(clip.video.id)',
+          playerVars:{autoplay:1,mute:1,controls:0,disablekb:1,fs:0,playsinline:1,rel:0,iv_load_policy:3,start:\(first)},
+          events:{onReady:e=>{say('state ready');e.target.mute();e.target.playVideo()},onStateChange:e=>{say(e.data===1?'playing':'state '+e.data);setTimeout(follow,300)},onError:e=>say('error '+e.data)}})}
+        let stuck=0;setInterval(()=>{follow();if(!player||!player.getPlayerState)return;stuck=wanted&&player.getPlayerState()===3?stuck+1:0;
+          if(stuck===3||stuck===6){say('state stuck');player.seekTo(Math.max(player.getCurrentTime(),\(first)),true);player.playVideo()}},3000);setInterval(turn,100);
+        setInterval(()=>{if(player&&player.getPlayerState&&player.getPlayerState()===1)say('at '+Math.floor(player.getCurrentTime()))},3000);
         </script><script src="https://www.youtube.com/iframe_api"></script>
         """
     }

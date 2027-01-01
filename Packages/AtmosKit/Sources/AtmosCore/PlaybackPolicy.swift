@@ -32,6 +32,10 @@ public struct PlaybackState: Sendable, Hashable {
 
     public var showsLockLook: Bool { mode == .locked || mode == .idle }
 
+    /// Whether YouTube's player runs. Unlike everything Atmos draws, it goes on behind windows: starting it again takes seconds and
+    /// brings back YouTube's buttons, so Mission Control and the lock screen would show those instead of the video.
+    public var playsVideo: Bool { !isDisplayAsleep && isActive && !(isCovered && !showsLockLook && (isLowPower || isHot)) }
+
     /// Frames per second; 0 means hold the last frame.
     public var frameRate: Int {
         if isDisplayAsleep || !isActive { return 0 }

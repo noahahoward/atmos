@@ -53,9 +53,17 @@ Atmos.app ──writes──▶ ~/Library/Application Support/Atmos/settings.jso
   a scene like any other, with effects and glass, also while locked. Measured in the extension at 2740x1772: 60 pictures a second for a
   canvas page, about 40 for YouTube. Pages get no camera, microphone, downloads, pop-ups or saved cookies, and an imported page can
   read only its own folder.
-- **YouTube shows in its own player, never as pictures of it** (`LivePlayer`). The player's window, placed beyond the displays, is hosted as
-  a layer in the wallpaper with `CALayerHost`, and Atmos draws a clear layer above it with the clock and the YouTube icon. The window
-  ignores the mouse and never becomes key, the page swallows keys, the sound is off, and a pause that Atmos did not ask for is undone.
+- **YouTube shows in its own player** (`LivePlayer`). The player's window, placed beyond the displays, is hosted as a layer in the
+  wallpaper with `CALayerHost`, and Atmos draws a clear layer above it with the clock and the YouTube icon. The window ignores the
+  mouse and never becomes key, the page swallows keys, the sound is off, and a pause that Atmos did not ask for is undone.
+  - One player serves every surface with the same clip (`PlayerStage`), so all desktops and the lock screen show the same moment.
+  - It keeps playing behind windows, unlike scenes. Resuming takes seconds and brings YouTube's buttons back, which Mission Control
+    and the lock screen would show. It rests while the display sleeps, and behind windows in Low Power Mode or when the Mac is hot.
+  - YouTube shows a title and buttons whenever playback starts. A cover hides them for 10 seconds at first, and a still of the last
+    picture for 5 seconds after a rest or when the clip starts over. The cover never lasts beyond 25 seconds without a picture, so
+    that a notice from YouTube can be read. This and the clock go against YouTube's rules on overlays; the owner chose both knowingly.
+  - macOS registers an app without a Developer ID signature again at every launch, which ends the wallpaper's process. So the position
+    is kept (`PlayerMemory`), and the video goes on from there.
 - **There are no widgets.** macOS has its own. Atmos had some up to version 0.4.0; settings with them still load.
 - **Videos are laid end to end for hours** in a composition, because seeking back to the start shows a gap.
 - **Videos and pages rest** within two seconds of windows covering the desktop.

@@ -40,7 +40,13 @@ struct OptionControl: View {
         case (.text, .text(let text)):
             TextField(option.label, text: binding(text) { .text($0) }, prompt: Text("Optional"))
         case (.media, .text(let text)):
-            MediaControl(text: binding(text) { .text($0) }, isUsed: isMediaUsed)
+            MediaControl(text: Binding(get: { text }, set: { new in
+                // Times chosen for one video mean nothing in another.
+                if new != text { values["start"] = nil; values["end"] = nil }
+                values[option.id] = .text(new)
+            }), isUsed: isMediaUsed)
+        case (.time, .text(let text)):
+            TimeField(label: option.label, text: binding(text) { .text($0) })
         default: EmptyView()
         }
     }
@@ -59,5 +65,27 @@ struct OptionControl: View {
             guard let srgb = NSColor(picked).usingColorSpace(.sRGB) else { return }
             values[option.id] = .text(RGB(srgb.redComponent, srgb.greenComponent, srgb.blueComponent).hex)
         })
+    }
+}
+
+/// A moment in a video, such as 1:30. Applied with Return or on leaving the field, since each change starts the video again.
+private struct TimeField: View {
+    let label: String
+    @Binding var text: String
+    @State private var typed = ""
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        TextField(label, text: $typed, prompt: Text("0:00"))
+            .focused($isFocused)
+            .onAppear { typed = text }
+            .onChange(of: text) { typed = text }
+            .onSubmit(apply)
+            .onChange(of: isFocused) { if !isFocused { apply() } }
+    }
+
+    private func apply() {
+        if let seconds = ClipTime.seconds(typed) { typed = ClipTime.text(seconds) } else if !typed.trimmingCharacters(in: .whitespaces).isEmpty { typed = text } else { typed = "" }
+        if typed != text { text = typed }
     }
 }
